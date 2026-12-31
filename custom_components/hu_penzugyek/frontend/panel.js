@@ -1,0 +1,1321 @@
+/* Pénzügyek – Home Assistant oldalsáv-panel (build nélküli, önálló modul). */
+
+const DOMAIN = "hu_penzugyek";
+
+const KIND = { expense: "Kiadás", income: "Bevétel", transfer: "Átvezetés" };
+const FREQ = {
+  once: "Egyszeri",
+  daily: "Naponta",
+  weekly: "Hetente",
+  monthly: "Havonta",
+  yearly: "Évente",
+};
+const FREQ_EVERY = { daily: "naponta", weekly: "hetente", monthly: "havonta", yearly: "évente" };
+const ACC_TYPE = {
+  bank: "Bankszámla",
+  cash: "Készpénz",
+  card: "Kártya",
+  savings: "Megtakarítás",
+  other: "Egyéb",
+};
+const GROUP = {
+  category_top: "Főcsoport",
+  category: "Árucsoport",
+  cost_center: "Költséghely",
+  partner: "Partner",
+  location: "Hely",
+  account: "Fiók",
+  month: "Hónap",
+};
+const MASTER = {
+  accounts: "Fiókok",
+  partners: "Partnerek",
+  cost_centers: "Költséghelyek",
+  categories: "Árucsoportok",
+  locations: "Helyek",
+};
+const PERIOD = {
+  this_month: "Ez a hónap",
+  last_month: "Előző hónap",
+  last_12: "Utolsó 12 hónap",
+  this_year: "Idei év",
+  last_year: "Tavalyi év",
+  custom: "Egyéni",
+};
+const VIEWS = {
+  overview: "Áttekintés",
+  tx: "Számlák",
+  sched: "Ütemezett",
+  reports: "Kimutatások",
+  master: "Törzsadatok",
+};
+const NONE = "(nincs megadva)";
+
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
+const pad = (n) => String(n).padStart(2, "0");
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => iso(new Date());
+const num = (s) => parseFloat(String(s ?? "").replace(/\s/g, "").replace(",", ".")) || 0;
+const idOrNull = (v) => (v ? Number(v) : null);
+
+function periodRange(period) {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  switch (period) {
+    case "last_month":
+      return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
+    case "last_12":
+      return [iso(new Date(y, m - 11, 1)), iso(new Date(y, m + 1, 0))];
+    case "this_year":
+      return [`${y}-01-01`, `${y}-12-31`];
+    case "last_year":
+      return [`${y - 1}-01-01`, `${y - 1}-12-31`];
+    default:
+      return [iso(new Date(y, m, 1)), iso(new Date(y, m + 1, 0))];
+  }
+}
+
+const STYLE = `
+  :host { display:block; height:100%; background:var(--primary-background-color);
+    color:var(--primary-text-color);
+    font-family:var(--paper-font-body1_-_font-family, Roboto, "Segoe UI", sans-serif); font-size:15px; }
+  * { box-sizing:border-box; }
+  #content { height:100%; overflow:auto; }
+  .top { display:flex; align-items:center; gap:8px; padding:8px 12px; position:sticky; top:0; z-index:2;
+    background:var(--app-header-background-color, var(--primary-color));
+    color:var(--app-header-text-color, #fff); }
+  .top h1 { font-size:20px; font-weight:400; margin:0; flex:1; }
+  nav { display:flex; overflow-x:auto; background:var(--card-background-color);
+    border-bottom:1px solid var(--divider-color); position:sticky; top:52px; z-index:2; }
+  nav button { flex:0 0 auto; padding:12px 14px; border:0; background:none; color:var(--secondary-text-color);
+    font:inherit; cursor:pointer; border-bottom:2px solid transparent; }
+  nav button.on { color:var(--primary-color); border-bottom-color:var(--primary-color); }
+  main { max-width:900px; margin:0 auto; padding:12px; display:grid; gap:12px; grid-template-columns:minmax(0, 1fr); }
+  .card { background:var(--card-background-color); border-radius:12px; padding:12px 14px;
+    border:1px solid var(--divider-color); }
+  .card h2 { font-size:16px; font-weight:500; margin:0 0 8px; display:flex; align-items:center; gap:8px; }
+  .card h2 span.grow { flex:1; }
+  .row { display:flex; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--divider-color); }
+  .row:first-of-type { border-top:0; }
+  .row.click { cursor:pointer; }
+  .row.dim { opacity:.55; }
+  .grow { flex:1; min-width:0; }
+  .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .s { font-size:12.5px; color:var(--secondary-text-color); }
+  .amt { font-variant-numeric:tabular-nums; white-space:nowrap; text-align:right; }
+  .neg { color:var(--error-color, #db4437); }
+  .pos { color:var(--success-color, #43a047); }
+  .sum { font-weight:600; }
+  .badge { font-size:11.5px; padding:1px 7px; border-radius:9px; background:var(--divider-color); white-space:nowrap; }
+  .badge.late { background:var(--error-color, #db4437); color:#fff; }
+  .badge.due { background:var(--warning-color, #ffa600); color:#000; }
+  button.btn { border:1px solid var(--divider-color); background:none; color:var(--primary-text-color);
+    border-radius:8px; padding:7px 11px; font:inherit; cursor:pointer; white-space:nowrap; }
+  button.primary { background:var(--primary-color); border-color:var(--primary-color);
+    color:var(--text-primary-color, #fff); }
+  button.danger { background:var(--error-color, #db4437); border-color:var(--error-color, #db4437); color:#fff; }
+  .top button.btn { border-color:currentColor; color:inherit; background:none; }
+  button.icon { border:0; background:none; color:inherit; font-size:22px; cursor:pointer; padding:4px 8px; }
+  .filters { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px; }
+  label { display:grid; gap:3px; font-size:12.5px; color:var(--secondary-text-color); }
+  label.check { display:flex; align-items:center; gap:8px; font-size:15px; color:var(--primary-text-color); }
+  input, select { font:inherit; padding:8px; border-radius:8px; border:1px solid var(--divider-color);
+    background:var(--primary-background-color); color:var(--primary-text-color); width:100%; min-width:0; }
+  input[type=checkbox] { width:auto; }
+  .bar { height:6px; border-radius:3px; background:var(--primary-color); margin-top:4px; min-width:2px; }
+  .child { padding:3px 0 3px 14px; display:flex; gap:10px; font-size:13.5px; color:var(--secondary-text-color); }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13.5px; }
+  th, td { padding:6px 8px; text-align:right; white-space:nowrap; border-top:1px solid var(--divider-color);
+    font-variant-numeric:tabular-nums; }
+  th:first-child, td:first-child { text-align:left; position:sticky; left:0; background:var(--card-background-color); }
+  .empty { color:var(--secondary-text-color); padding:8px 0; }
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:10; display:flex;
+    align-items:flex-start; justify-content:center; padding:12px; overflow:auto; }
+  .dlg { background:var(--card-background-color); border-radius:14px; padding:16px; width:100%;
+    max-width:560px; display:grid; gap:10px; margin:auto 0; }
+  .dlg h2 { margin:0; font-size:18px; font-weight:500; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .line { border:1px solid var(--divider-color); border-radius:10px; padding:8px; display:grid; gap:6px; }
+  .line .head { display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--secondary-text-color); }
+  #remain { font-size:13.5px; }
+  .actions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
+  .actions .left { margin-right:auto; }
+  :host { --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s0:#9c9c9c; }
+  :host(.dark) { --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s0:#7a7a7a; }
+  .chart { max-width:620px; }
+  .chart svg { width:100%; height:auto; display:block; }
+  .chart text { fill:var(--secondary-text-color); font-size:10px; }
+  .chart .grid { stroke:var(--divider-color); stroke-width:1; }
+  .chart rect.cbar { cursor:pointer; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12.5px; margin-top:6px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; }
+  .tip { min-height:18px; margin-top:4px; }
+  .warn { color:var(--warning-color, #ffa600); font-size:12.5px; }
+  #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#323232; color:#fff;
+    padding:10px 16px; border-radius:8px; z-index:20; max-width:90%; display:none; }
+`;
+
+class HuPenzugyekPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._view = "overview";
+    this._boot = null;
+    this._data = {};
+    this._dlg = null;
+    const [from] = periodRange("this_month");
+    this._txFilter = { date_from: from, date_to: "", account_id: "", search: "" };
+    this._rep = {
+      period: "this_month",
+      date_from: from,
+      date_to: today(),
+      kind: "expense",
+      group_by: "category_top",
+      then_by: "category",
+      account_id: "",
+      currency: "",
+      monthly: false,
+    };
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div id="content"></div><div id="toast"></div>`;
+    this._content = this.shadowRoot.getElementById("content");
+    this._toastEl = this.shadowRoot.getElementById("toast");
+    this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
+    this.shadowRoot.addEventListener("input", (e) => this._onField(e, false));
+    this.shadowRoot.addEventListener("change", (e) => this._onField(e, true));
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    this.classList.toggle("dark", Boolean(hass.themes && hass.themes.darkMode));
+    if (first) this._run(() => this._load());
+  }
+
+  set panel(panel) {
+    this._panel = panel;
+  }
+
+  get _currency() {
+    if (this._boot && this._boot.currency) return this._boot.currency;
+    return (this._panel && this._panel.config && this._panel.config.currency) || "HUF";
+  }
+
+  // ------------------------------------------------------------- adatok
+
+  _api(method, params) {
+    return this._hass.callWS({ type: `${DOMAIN}/call`, method, params: params || {} });
+  }
+
+  async _run(fn) {
+    try {
+      await fn();
+    } catch (err) {
+      this._toast((err && err.message) || String(err));
+    }
+  }
+
+  async _load() {
+    this._boot = await this._api("bootstrap");
+    await this._loadView();
+    this._render();
+  }
+
+  async _loadView() {
+    const d = {};
+    if (this._view === "overview") {
+      d.recent = await this._api("tx_list", { limit: 10 });
+      const [from, to] = periodRange("last_12");
+      const base = { group_by: "month", date_from: from, date_to: to, currency: this._repCurrency("") };
+      d.trendExp = await this._api("report", { ...base, kind: "expense" });
+      d.trendInc = await this._api("report", { ...base, kind: "income" });
+    } else if (this._view === "tx") {
+      const f = this._txFilter;
+      d.tx = await this._api("tx_list", {
+        date_from: f.date_from || null,
+        date_to: f.date_to || null,
+        account_id: idOrNull(f.account_id),
+        search: f.search || null,
+        limit: 500,
+      });
+    } else if (this._view === "sched") {
+      const until = new Date();
+      until.setDate(until.getDate() + 60);
+      d.sched = await this._api("schedule_list");
+      d.forecast = await this._api("forecast", { until: iso(until) });
+    } else if (this._view === "reports") {
+      const r = this._rep;
+      const [from, to] = r.period === "custom" ? [r.date_from, r.date_to] : periodRange(r.period);
+      const params = {
+        group_by: r.group_by,
+        date_from: from,
+        date_to: to,
+        kind: r.kind,
+        account_ids: r.account_id ? [Number(r.account_id)] : [],
+        currency: this._repCurrency(r.currency),
+      };
+      if (r.monthly && r.group_by !== "month") {
+        d.monthly = await this._api("report_monthly", params);
+      } else {
+        d.report = await this._api("report", { ...params, then_by: r.then_by || null });
+      }
+    }
+    this._data = d;
+  }
+
+  _toast(message) {
+    this._toastEl.textContent = message;
+    this._toastEl.style.display = "block";
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      this._toastEl.style.display = "none";
+    }, 4000);
+  }
+
+  _money(value, currency) {
+    const cur = currency || this._currency;
+    this._fmts = this._fmts || {};
+    if (!this._fmts[cur]) {
+      try {
+        this._fmts[cur] = new Intl.NumberFormat("hu-HU", {
+          style: "currency",
+          currency: cur,
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 2,
+        });
+      } catch (err) {
+        this._fmts[cur] = new Intl.NumberFormat("hu-HU", { maximumFractionDigits: 2 });
+      }
+    }
+    return this._fmts[cur].format(value || 0);
+  }
+
+  _repCurrency(chosen) {
+    // Több pénznemnél, ha mindhez van árfolyam, alapból átszámított összesítés.
+    if (chosen) return chosen;
+    const multi = new Set(this._boot.accounts.map((a) => a.currency)).size > 1;
+    return multi && !this._boot.summary.missing_rates.length ? "ALL" : this._currency;
+  }
+
+  _months(from, to) {
+    const out = [];
+    let [y, m] = from.split("-").map(Number);
+    const end = to.slice(0, 7);
+    while (`${y}-${pad(m)}` <= end && out.length < 120) {
+      out.push(`${y}-${pad(m)}`);
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+    return out;
+  }
+
+  // Oszlopdiagram: series = [{ name, color, values }]; stacked esetén halmozott.
+  _chart(id, months, series, stacked, currency) {
+    const W = 360, H = 190, L = 40, R = 4, T = 8, B = 22;
+    const pw = W - L - R;
+    const ph = H - T - B;
+    const val = (s, i) => Math.max(s.values[i] || 0, 0);
+    const tops = months.map((_, i) =>
+      stacked ? series.reduce((a, s) => a + val(s, i), 0) : Math.max(0, ...series.map((s) => val(s, i)))
+    );
+    const raw = Math.max(1, ...tops);
+    const pow = 10 ** Math.floor(Math.log10(raw));
+    const n = raw / pow;
+    const max = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * pow;
+    const y = (v) => T + ph - (v / max) * ph;
+    const compact = new Intl.NumberFormat("hu-HU", { notation: "compact", maximumFractionDigits: 1 });
+    let svg = "";
+    for (let k = 0; k <= 4; k += 1) {
+      const gy = y((max * k) / 4);
+      svg += `<line class="grid" x1="${L}" x2="${W - R}" y1="${gy}" y2="${gy}"/>`;
+      svg += `<text x="${L - 4}" y="${gy + 3}" text-anchor="end">${esc(compact.format((max * k) / 4))}</text>`;
+    }
+    const slot = pw / months.length;
+    const groupW = Math.min(slot * 0.74, stacked ? 22 : 30);
+    const barW = stacked ? groupW : (groupW - 2 * (series.length - 1)) / series.length;
+    months.forEach((month, i) => {
+      const x0 = L + slot * i + (slot - groupW) / 2;
+      const [yy, mm] = month.split("-");
+      const label = new Date(Number(yy), Number(mm) - 1, 1).toLocaleDateString("hu-HU", { month: "short" });
+      const showYear = mm === "01" || i === 0;
+      svg += `<text x="${L + slot * i + slot / 2}" y="${H - 8}" text-anchor="middle">${esc(showYear ? `${yy.slice(2)}/${mm}` : label.replace(".", ""))}</text>`;
+      let acc = 0;
+      series.forEach((s, si) => {
+        const v = val(s, i);
+        if (!v) return;
+        const h = Math.max((v / max) * ph, 1);
+        const tip = `${month} · ${s.name}: ${this._money(v, currency)}`;
+        // Halmozásnál 2 px rés a szeletek között, hogy szín nélkül is elváljanak.
+        const x = stacked ? x0 : x0 + si * (barW + 2);
+        const top = stacked ? y(acc + v) : y(v);
+        const hh = stacked ? Math.max(h - 2, 1) : h;
+        svg += `<rect class="cbar" x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${barW.toFixed(1)}" height="${hh.toFixed(1)}" rx="2" style="fill:${s.color}" data-act="tip" data-target="${id}" data-tip="${esc(tip)}"><title>${esc(tip)}</title></rect>`;
+        acc += v;
+      });
+    });
+    const legend =
+      series.length > 1
+        ? `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}</div>`
+        : "";
+    return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img">${svg}</svg>${legend}
+      <div class="s tip" id="tip-${id}">Koppints egy oszlopra az értékéhez.</div></div>`;
+  }
+
+  _accCur(id) {
+    const acc = this._boot.accounts.find((a) => a.id === Number(id));
+    return acc ? acc.currency : this._currency;
+  }
+
+  // ---------------------------------------------------------- megjelenítés
+
+  _render() {
+    const dlgEl = this._content.querySelector(".overlay");
+    const dlgScroll = dlgEl ? dlgEl.scrollTop : 0;
+    const tabs = Object.entries(VIEWS)
+      .map(
+        ([key, label]) =>
+          `<button class="${key === this._view ? "on" : ""}" data-act="nav" data-view="${key}">${label}</button>`
+      )
+      .join("");
+    let body = `<div class="card"><div class="empty">Betöltés…</div></div>`;
+    if (this._boot) {
+      body = {
+        overview: () => this._viewOverview(),
+        tx: () => this._viewTx(),
+        sched: () => this._viewSched(),
+        reports: () => this._viewReports(),
+        master: () => this._viewMaster(),
+      }[this._view]();
+    }
+    this._content.innerHTML = `
+      <div class="top">
+        <button class="icon" data-act="menu" title="Menü">☰</button>
+        <h1>Pénzügyek</h1>
+        <button class="btn" data-act="tx-new">+ Új számla</button>
+      </div>
+      <nav>${tabs}</nav>
+      <main>${body}</main>
+      ${this._dlg ? this._renderDialog() : ""}`;
+    const newDlg = this._content.querySelector(".overlay");
+    if (newDlg) newDlg.scrollTop = dlgScroll;
+    if (this._dlg && this._dlg.type === "tx") this._updateRemain();
+  }
+
+  _txRow(tx) {
+    const cats = [...new Set(tx.lines.map((l) => (l.category_name || "").split(" › ").pop()).filter(Boolean))];
+    const parts = [tx.date];
+    parts.push(
+      tx.kind === "transfer" ? `${tx.account_name} → ${tx.to_account_name}` : tx.account_name
+    );
+    if (cats.length) parts.push(cats.join(", "));
+    if (tx.location_name) parts.push(tx.location_name);
+    if (tx.lines.length > 1) parts.push(`${tx.lines.length} tétel`);
+    const title = tx.kind === "transfer" ? "Átvezetés" : tx.partner_name || tx.note || KIND[tx.kind];
+    const cls = tx.kind === "income" ? "pos" : tx.kind === "expense" ? "neg" : "";
+    const sign = tx.kind === "expense" ? "−" : tx.kind === "income" ? "+" : "";
+    const fx = tx.to_amount ? ` → ${this._money(tx.to_amount, tx.to_currency)}` : "";
+    return `<div class="row click" data-act="tx-edit" data-id="${tx.id}">
+      <div class="grow"><div class="t">${esc(title)}</div><div class="s">${esc(parts.join(" · "))}</div></div>
+      <div class="amt ${cls}">${sign}${this._money(tx.amount, tx.currency)}${fx}</div></div>`;
+  }
+
+  _dueBadge(date) {
+    const t = this._boot.summary.today;
+    if (date < t) return `<span class="badge late">lejárt</span>`;
+    if (date === t) return `<span class="badge due">ma esedékes</span>`;
+    return "";
+  }
+
+  _viewOverview() {
+    const s = this._boot.summary;
+    const due = s.due.length
+      ? `<div class="card"><h2>Megerősítésre vár</h2>
+          <div class="s">Ezek a tételek még nem számítanak bele az egyenlegbe.</div>
+          ${s.due
+            .map(
+              (d) => `<div class="row">
+                <div class="grow"><div class="t">${esc(d.name)} ${this._dueBadge(d.next_due)}</div>
+                  <div class="s">${esc(d.next_due)} · ${esc(d.account_name)} · ${this._money(d.amount, d.currency)}</div></div>
+                <button class="btn primary" data-act="sch-confirm" data-id="${d.id}">Kifizetve</button>
+                <button class="btn" data-act="sch-skip" data-id="${d.id}">Kihagyás</button></div>`
+            )
+            .join("")}</div>`
+      : "";
+    const accounts = s.accounts.length
+      ? s.accounts
+          .map(
+            (a) => `<div class="row"><div class="grow"><div class="t">${esc(a.name)}</div>
+              <div class="s">${ACC_TYPE[a.type] || ""}</div></div>
+              <div class="amt ${a.balance < 0 ? "neg" : ""}">${this._money(a.balance, a.currency)}</div></div>`
+          )
+          .join("") +
+        Object.entries(s.totals)
+          .map(
+            ([cur, v]) =>
+              `<div class="row sum"><div class="grow">Összesen (${esc(cur)})</div><div class="amt">${this._money(v, cur)}</div></div>`
+          )
+          .join("")
+      : `<div class="empty">Még nincs fiók. Vegyél fel egyet a Törzsadatok fülön.</div>`;
+    const recent = (this._data.recent || []).map((tx) => this._txRow(tx)).join("");
+    return `${due}
+      <div class="card"><h2>Fiókok</h2>${accounts}${this._totalAll(s)}</div>
+      ${this._trendCard()}
+      <div class="card"><h2>Ez a hónap (${esc(s.currency)})</h2>
+        <div class="row"><div class="grow">Kiadás</div><div class="amt neg">${this._money(s.month_expense)}</div></div>
+        <div class="row"><div class="grow">Bevétel</div><div class="amt pos">${this._money(s.month_income)}</div></div>
+      </div>
+      <div class="card"><h2>Legutóbbi számlák</h2>${recent || `<div class="empty">Még nincs rögzített számla.</div>`}</div>`;
+  }
+
+  _totalAll(s) {
+    if (Object.keys(s.totals).length < 2) return "";
+    if (s.total_all === null || s.total_all === undefined) {
+      return `<div class="warn">Nincs árfolyam: ${esc(s.missing_rates.join(", "))} – a Törzsadatok fülön adható meg, utána lesz átszámított összesítés.</div>`;
+    }
+    return `<div class="row sum"><div class="grow">Mindösszesen ${esc(s.currency)}-ban<div class="s">a legfrissebb árfolyamon</div></div>
+      <div class="amt">${this._money(s.total_all, s.currency)}</div></div>`;
+  }
+
+  _trendCard() {
+    const exp = this._data.trendExp;
+    const inc = this._data.trendInc;
+    if (!exp || !inc) return "";
+    const months = this._months(exp.date_from, exp.date_to);
+    const values = (rep) => months.map((m) => (rep.rows.find((r) => r.id === m) || {}).total || 0);
+    const series = [
+      { name: "Bevétel", color: "var(--s1)", values: values(inc) },
+      { name: "Kiadás", color: "var(--s2)", values: values(exp) },
+    ];
+    const note = exp.converted ? `minden pénznem ${esc(exp.currency)}-ra átszámítva` : esc(exp.currency);
+    return `<div class="card"><h2>Utolsó 12 hónap</h2><div class="s">${note}</div>
+      ${this._chart("trend", months, series, false, exp.currency)}</div>`;
+  }
+
+  _options(list, selected, emptyLabel) {
+    const sel = selected ? Number(selected) : null;
+    const items = list
+      .filter((i) => !i.archived || i.id === sel)
+      .map((i) => `<option value="${i.id}" ${i.id === sel ? "selected" : ""}>${esc(i.label || i.name)}</option>`)
+      .join("");
+    return (emptyLabel !== undefined ? `<option value="">${esc(emptyLabel)}</option>` : "") + items;
+  }
+
+  _mapOptions(map, selected) {
+    return Object.entries(map)
+      .map(([k, v]) => `<option value="${k}" ${k === selected ? "selected" : ""}>${v}</option>`)
+      .join("");
+  }
+
+  _viewTx() {
+    const f = this._txFilter;
+    const list = this._data.tx || [];
+    const sums = (kind) => {
+      const byCur = {};
+      list.filter((t) => t.kind === kind).forEach((t) => {
+        byCur[t.currency] = (byCur[t.currency] || 0) + t.amount;
+      });
+      return Object.entries(byCur).map(([cur, v]) => this._money(v, cur)).join(" + ") || this._money(0);
+    };
+    return `<div class="card"><div class="filters">
+        <label>Dátumtól<input type="date" data-flt="date_from" value="${esc(f.date_from)}"></label>
+        <label>Dátumig<input type="date" data-flt="date_to" value="${esc(f.date_to)}"></label>
+        <label>Fiók<select data-flt="account_id">${this._options(this._boot.accounts, f.account_id, "Mind")}</select></label>
+        <label>Keresés<input type="search" data-flt="search" value="${esc(f.search)}" placeholder="partner, megjegyzés"></label>
+      </div></div>
+      <div class="card"><h2><span class="grow">Számlák (${list.length})</span>
+        <span class="s">Kiadás ${sums("expense")} · Bevétel ${sums("income")}</span></h2>
+        ${list.map((tx) => this._txRow(tx)).join("") || `<div class="empty">Nincs találat.</div>`}</div>`;
+  }
+
+  _freqLabel(s) {
+    if (s.freq === "once") return FREQ.once;
+    return s.interval_n > 1 ? `${s.interval_n} ${FREQ_EVERY[s.freq]}` : FREQ[s.freq];
+  }
+
+  _viewSched() {
+    const list = this._data.sched || [];
+    const fc = this._data.forecast;
+    const rows = list
+      .map((s) => {
+        const buttons = s.active
+          ? `<button class="btn ${s.next_due <= this._boot.summary.today ? "primary" : ""}" data-act="sch-confirm" data-id="${s.id}">Kifizetve</button>
+             <button class="btn" data-act="sch-skip" data-id="${s.id}">Kihagyás</button>`
+          : `<span class="badge">lezárt</span>`;
+        return `<div class="row ${s.active ? "" : "dim"}">
+          <div class="grow click" data-act="sch-edit" data-id="${s.id}" style="cursor:pointer">
+            <div class="t">${esc(s.name)} ${s.active ? this._dueBadge(s.next_due) : ""}</div>
+            <div class="s">${esc(s.next_due)} · ${this._freqLabel(s)} · ${esc(s.account_name)} · ${KIND[s.kind]} ${this._money(s.amount, s.currency)}</div>
+          </div>${buttons}</div>`;
+      })
+      .join("");
+    let forecast = "";
+    if (fc) {
+      const accounts = fc.accounts
+        .map(
+          (a) => `<tr><td>${esc(a.name)}</td><td>${this._money(a.balance, a.currency)}</td>
+            <td class="${a.projected < 0 ? "neg" : ""}">${this._money(a.projected, a.currency)}</td></tr>`
+        )
+        .join("");
+      const items = fc.items
+        .map(
+          (i) => `<div class="row"><div class="grow"><div class="t">${esc(i.name)}</div>
+            <div class="s">${esc(i.date)} · ${esc(i.account_name)}</div></div>
+            <div class="amt ${i.kind === "income" ? "pos" : i.kind === "expense" ? "neg" : ""}">${this._money(i.amount, i.currency)}</div></div>`
+        )
+        .join("");
+      forecast = `<div class="card"><h2>Előrejelzés ${esc(fc.until)}-ig</h2>
+        <div class="s">Tervezett kiadás ${this._money(fc.planned_expense, fc.currency)} · tervezett bevétel ${this._money(fc.planned_income, fc.currency)}.
+          A tervezett tételek csak itt látszanak, az egyenlegben nem.</div>
+        <div class="scroll"><table><tr><th>Fiók</th><th>Jelenlegi</th><th>Várható</th></tr>${accounts}</table></div>
+        ${items || `<div class="empty">Nincs tervezett tétel ebben az időszakban.</div>`}</div>`;
+    }
+    return `<div class="card"><h2><span class="grow">Ütemezett tételek</span>
+        <button class="btn primary" data-act="sch-new">+ Új ütemezés</button></h2>
+        ${rows || `<div class="empty">Még nincs ütemezett tétel.</div>`}</div>${forecast}`;
+  }
+
+  _viewReports() {
+    const r = this._rep;
+    const custom =
+      r.period === "custom"
+        ? `<label>Dátumtól<input type="date" data-rep="date_from" value="${esc(r.date_from)}"></label>
+           <label>Dátumig<input type="date" data-rep="date_to" value="${esc(r.date_to)}"></label>`
+        : "";
+    const thenBy = { "": "Nincs", ...GROUP };
+    const curs = [...new Set(this._boot.accounts.map((a) => a.currency))];
+    const curSel =
+      curs.length > 1
+        ? `<label>Pénznem<select data-rep="currency">${curs
+            .concat(["ALL"])
+            .map(
+              (c) =>
+                `<option value="${esc(c)}" ${c === this._repCurrency(r.currency) ? "selected" : ""}>${
+                  c === "ALL" ? `Mind, ${esc(this._currency)}-ra váltva` : esc(c)
+                }</option>`
+            )
+            .join("")}</select></label>`
+        : "";
+    const controls = `<div class="card"><div class="filters">
+        <label>Időszak<select data-rep="period">${this._mapOptions(PERIOD, r.period)}</select></label>
+        ${custom}
+        <label>Típus<select data-rep="kind">${this._mapOptions({ expense: "Kiadás", income: "Bevétel" }, r.kind)}</select></label>
+        <label>Csoportosítás<select data-rep="group_by">${this._mapOptions(GROUP, r.group_by)}</select></label>
+        <label>Azon belül<select data-rep="then_by" ${r.monthly ? "disabled" : ""}>${this._mapOptions(thenBy, r.then_by)}</select></label>
+        <label>Fiók<select data-rep="account_id">${this._options(this._boot.accounts, r.account_id, "Mind")}</select></label>
+        ${curSel}
+      </div>
+      <label class="check" style="margin-top:10px"><input type="checkbox" data-rep="monthly" ${r.monthly ? "checked" : ""}> Havi bontás táblázatban</label>
+      </div>`;
+    return controls + (this._data.monthly ? this._reportMonthly(this._data.monthly) : this._reportTable(this._data.report));
+  }
+
+  _groupName(row) {
+    return row.name === null || row.name === undefined ? NONE : row.name;
+  }
+
+  _childName(row, child) {
+    // Főcsoporton belül az árucsoport útvonalából elhagyjuk az ismétlődő előtagot.
+    const name = this._groupName(child);
+    const parent = this._groupName(row);
+    if (this._rep.group_by !== "category_top" || this._rep.then_by !== "category") return name;
+    if (name === parent) return "(közvetlenül a főcsoporton)";
+    return name.startsWith(`${parent} › `) ? name.slice(parent.length + 3) : name;
+  }
+
+  _reportTable(rep) {
+    if (!rep) return "";
+    const M = (v) => this._money(v, rep.currency);
+    const max = Math.max(...rep.rows.map((r) => Math.abs(r.total)), 1);
+    const fxNote = this._fxNote(rep);
+    const monthChart =
+      this._rep.group_by === "month" && rep.rows.length > 1
+        ? this._chart(
+            "rep",
+            this._months(rep.date_from, rep.date_to),
+            [
+              {
+                name: this._rep.kind === "income" ? "Bevétel" : "Kiadás",
+                color: this._rep.kind === "income" ? "var(--s1)" : "var(--s2)",
+                values: this._months(rep.date_from, rep.date_to).map(
+                  (m) => (rep.rows.find((r) => r.id === m) || {}).total || 0
+                ),
+              },
+            ],
+            false,
+            rep.currency
+          )
+        : "";
+    const delta = (cur, prev) => {
+      if (!prev) return cur ? "előző időszakban nem volt" : "";
+      const pct = Math.round(((cur - prev) / Math.abs(prev)) * 100);
+      return `előző: ${M(prev)} (${pct > 0 ? "+" : ""}${pct}%)`;
+    };
+    const rows = rep.rows
+      .map((row) => {
+        const share = rep.total ? Math.round((row.total / rep.total) * 100) : 0;
+        const children = row.children
+          .map(
+            (c) => `<div class="child"><div class="grow t">${esc(this._childName(row, c))}</div>
+              <div class="amt">${M(c.total)}</div></div>`
+          )
+          .join("");
+        return `<div class="row"><div class="grow">
+            <div style="display:flex;gap:10px"><div class="grow t">${esc(this._groupName(row))}</div>
+              <div class="amt">${M(row.total)}</div></div>
+            <div class="s">${share}% · ${delta(row.total, row.prev)}</div>
+            <div class="bar" style="width:${Math.round((Math.abs(row.total) / max) * 100)}%"></div>
+            ${children}</div></div>`;
+      })
+      .join("");
+    return `<div class="card"><h2><span class="grow">${esc(rep.date_from)} – ${esc(rep.date_to)}</span>
+        <span>${M(rep.total)}</span></h2>
+        <div class="s">Előző időszak (${esc(rep.prev_from)} – ${esc(rep.prev_to)}): ${M(rep.prev_total)}</div>
+        ${fxNote}${monthChart}
+        ${rows || `<div class="empty">Ebben az időszakban nincs adat.</div>`}</div>`;
+  }
+
+  _fxNote(rep) {
+    if (!rep.converted) return "";
+    const missing = rep.missing_rates.length
+      ? ` <span class="warn">Árfolyam híján kimaradt: ${esc(rep.missing_rates.join(", "))}.</span>`
+      : "";
+    return `<div class="s">Minden pénznem ${esc(rep.currency)}-ra váltva, a tétel napján érvényes árfolyamon.${missing}</div>`;
+  }
+
+  _reportMonthly(rep) {
+    const M = (v) => this._money(v, rep.currency);
+    if (!rep.rows.length) {
+      return `<div class="card"><div class="empty">Ebben az időszakban nincs adat.</div></div>`;
+    }
+    const head = rep.months.map((m) => `<th>${esc(m)}</th>`).join("");
+    const rows = rep.rows
+      .map(
+        (row) => `<tr><td>${esc(this._groupName(row))}</td>
+          ${row.values.map((v) => `<td>${v ? M(v) : ""}</td>`).join("")}
+          <td class="sum">${M(row.total)}</td></tr>`
+      )
+      .join("");
+    const totals = rep.totals.map((v) => `<td class="sum">${M(v)}</td>`).join("");
+    const grand = rep.totals.reduce((a, v) => a + v, 0);
+    // A hét legnagyobb csoport kap saját színt, a többi „Egyéb” néven összevonva.
+    const top = rep.rows.slice(0, 7).map((row, i) => ({
+      name: this._groupName(row),
+      color: `var(--s${i + 1})`,
+      values: row.values,
+    }));
+    const rest = rep.rows.slice(7);
+    if (rest.length) {
+      top.push({
+        name: "Egyéb",
+        color: "var(--s0)",
+        values: rep.months.map((_, i) => rest.reduce((a, row) => a + row.values[i], 0)),
+      });
+    }
+    return `<div class="card">${this._fxNote(rep)}${this._chart("stack", rep.months, top, true, rep.currency)}</div>
+      <div class="card"><div class="scroll"><table>
+        <tr><th>${GROUP[this._rep.group_by]}</th>${head}<th>Összesen</th></tr>${rows}
+        <tr><td class="sum">Összesen</td>${totals}<td class="sum">${M(grand)}</td></tr>
+      </table></div></div>`;
+  }
+
+  _viewMaster() {
+    return Object.entries(MASTER)
+      .map(([table, title]) => {
+        const rows = this._boot[table]
+          .map((item) => {
+            const extra =
+              table === "accounts"
+                ? `<div class="amt">${this._money(item.balance, item.currency)}</div>`
+                : "";
+            const sub = [];
+            if (table === "accounts") sub.push(ACC_TYPE[item.type] || "");
+            if (item.archived) sub.push("archivált");
+            return `<div class="row click ${item.archived ? "dim" : ""}" data-act="m-edit" data-table="${table}" data-id="${item.id}">
+              <div class="grow" style="padding-left:${(item.depth || 0) * 16}px"><div class="t">${esc(item.name)}</div>
+              ${sub.length ? `<div class="s">${sub.join(" · ")}</div>` : ""}</div>${extra}</div>`;
+          })
+          .join("");
+        return `<div class="card"><h2><span class="grow">${title}</span>
+          <button class="btn" data-act="m-new" data-table="${table}">+ Új</button></h2>
+          ${rows || `<div class="empty">Még nincs felvéve.</div>`}</div>`;
+      })
+      .join("") + this._ratesCard() + `<div class="card"><h2>Importálás Financistóból</h2>
+        <div class="s">Válaszd ki a Financisto biztonsági mentését (.backup). Átkerülnek a fiókok, számlák
+          felosztással, partnerek, árucsoportok, költséghelyek, helyek és az ütemezett tételek.</div>
+        <input type="file" data-import="1" accept=".backup,application/gzip,application/octet-stream" style="margin-top:8px"></div>`;
+  }
+
+  _ratesCard() {
+    const b = this._boot;
+    const foreign = [...new Set(b.accounts.map((a) => a.currency))].filter((c) => c !== b.currency);
+    if (!foreign.length && !b.rates.length) return "";
+    const rows = b.rates
+      .map(
+        (r) => `<div class="row click" data-act="r-edit" data-id="${r.id}">
+          <div class="grow"><div class="t">1 ${esc(r.currency)} = ${this._money(r.rate, b.currency)}</div>
+          <div class="s">${esc(r.date)}-tól érvényes</div></div></div>`
+      )
+      .join("");
+    return `<div class="card"><h2><span class="grow">Árfolyamok</span>
+      <button class="btn" data-act="r-new">+ Új</button></h2>
+      <div class="s">Az átszámított összesítésekhez. Egy tételre az aznap érvényes (annál nem későbbi) árfolyam vonatkozik.</div>
+      ${rows || `<div class="empty">Még nincs árfolyam megadva.</div>`}</div>`;
+  }
+
+  _openRate(rate) {
+    const b = this._boot;
+    const r = rate || {};
+    const foreign = [...new Set(b.accounts.map((a) => a.currency))].filter((c) => c !== b.currency);
+    this._dlg = {
+      type: "simple",
+      title: r.id ? "Árfolyam szerkesztése" : "Új árfolyam",
+      v: { currency: r.currency || foreign[0] || "", date: r.date || today(), rate: r.rate ? String(r.rate) : "" },
+      fields: [
+        { key: "currency", label: "Pénznem (pl. EUR)", type: "text" },
+        { key: "date", label: "Ettől a naptól érvényes", type: "date" },
+        { key: "rate", label: `1 egység ára ${b.currency}-ban`, type: "money" },
+      ],
+      onSave: async (v) => {
+        await this._api("rate_save", { id: r.id || null, currency: v.currency, date: v.date, rate: num(v.rate) });
+      },
+      onDelete: r.id
+        ? async () => {
+            await this._api("rate_delete", { id: r.id });
+          }
+        : null,
+      deleteText: "Az árfolyam törlődik.",
+    };
+    this._render();
+  }
+
+  // -------------------------------------------------------------- dialógus
+
+  _renderDialog() {
+    const d = this._dlg;
+    const inner = d.type === "tx" ? this._dialogTx(d) : this._dialogSimple(d);
+    const del = d.onDelete ? `<button class="btn left" data-act="dlg-del">Törlés</button>` : "";
+    return `<div class="overlay"><div class="dlg"><h2>${esc(d.title)}</h2>${inner}
+      <div class="actions">${del}
+        <button class="btn" data-act="dlg-close">Mégse</button>
+        <button class="btn ${d.danger ? "danger" : "primary"}" data-act="dlg-save">${esc(d.saveLabel || "Mentés")}</button>
+      </div></div></div>`;
+  }
+
+  _dialogSimple(d) {
+    const fields = (d.fields || [])
+      .map((f) => {
+        const value = d.v[f.key];
+        if (f.type === "checkbox") {
+          return `<label class="check"><input type="checkbox" data-f="${f.key}" ${value ? "checked" : ""}> ${esc(f.label)}</label>`;
+        }
+        if (f.type === "select") {
+          return `<label>${esc(f.label)}<select data-f="${f.key}">${f.options}</select></label>`;
+        }
+        const attrs = f.type === "money" ? `type="text" inputmode="decimal"` : `type="${f.type || "text"}"`;
+        return `<label>${esc(f.label)}<input ${attrs} data-f="${f.key}" value="${esc(value)}"></label>`;
+      })
+      .join("");
+    return (d.text ? `<div style="white-space:pre-line">${esc(d.text)}</div>` : "") + fields;
+  }
+
+  _dialogTx(d) {
+    const v = d.v;
+    const b = this._boot;
+    const sched = d.mode === "sched";
+    const transfer = v.kind === "transfer";
+    const dateFields = sched
+      ? `<label>Megnevezés<input type="text" data-f="name" value="${esc(v.name)}"></label>
+         <div class="grid2">
+           <label>Következő esedékesség<input type="date" data-f="next_due" value="${esc(v.next_due)}"></label>
+           <label>Ismétlődés<select data-f="freq">${this._mapOptions(FREQ, v.freq)}</select></label>
+         </div>
+         <div class="grid2">
+           <label>Köz (pl. 2 = kéthavonta)<input type="number" min="1" data-f="interval_n" value="${esc(v.interval_n)}"></label>
+           <label>Utolsó nap (nem kötelező)<input type="date" data-f="end_date" value="${esc(v.end_date)}"></label>
+         </div>`
+      : `<label>Dátum<input type="date" data-f="date" value="${esc(v.date)}"></label>`;
+    const second = transfer
+      ? `<label>Célfiók<select data-f="to_account_id" data-rr="1">${this._options(b.accounts, v.to_account_id, "Válassz…")}</select></label>`
+      : `<label>Partner<input type="text" data-f="partner_name" list="partners" value="${esc(v.partner_name)}" placeholder="új név is beírható">
+           <datalist id="partners">${b.partners
+             .filter((p) => !p.archived)
+             .map((p) => `<option value="${esc(p.name)}"></option>`)
+             .join("")}</datalist></label>`;
+    const lines = transfer
+      ? ""
+      : `<div class="s">Felosztás – mit vettél, és hova költségeled</div>
+         ${d.lines
+           .map(
+             (l, i) => `<div class="line">
+               <div class="head"><span class="grow">${i + 1}. tétel</span>
+                 ${d.lines.length > 1 ? `<button class="icon" data-act="line-del" data-i="${i}" title="Sor törlése">×</button>` : ""}</div>
+               <div class="grid2">
+                 <label>Árucsoport<select data-lf="category_id" data-i="${i}">${this._options(b.categories, l.category_id, NONE)}</select></label>
+                 <label>Költséghely<select data-lf="cost_center_id" data-i="${i}">${this._options(b.cost_centers, l.cost_center_id, NONE)}</select></label>
+               </div>
+               <div class="grid2">
+                 <label>Összeg<input type="text" inputmode="decimal" data-lf="amount" data-i="${i}" value="${esc(l.amount)}"></label>
+                 <label>Megjegyzés<input type="text" data-lf="note" data-i="${i}" value="${esc(l.note)}"></label>
+               </div></div>`
+           )
+           .join("")}
+         <div class="actions"><span id="remain" class="left"></span>
+           <button class="btn" data-act="line-add">+ Tétel</button></div>`;
+    const fxField =
+      transfer && !sched && v.to_account_id && this._accCur(v.account_id) !== this._accCur(v.to_account_id)
+        ? `<label>Jóváírt összeg (${esc(this._accCur(v.to_account_id))})<input type="text" inputmode="decimal" data-f="to_amount" value="${esc(v.to_amount)}"></label>`
+        : "";
+    const location = transfer
+      ? ""
+      : `<label>Hely<select data-f="location_id">${this._options(b.locations, v.location_id, NONE)}</select></label>`;
+    const active = sched
+      ? `<label class="check"><input type="checkbox" data-f="active" ${v.active ? "checked" : ""}> Aktív</label>`
+      : "";
+    return `<label>Típus<select data-f="kind" data-rr="1">${this._mapOptions(KIND, v.kind)}</select></label>
+      ${dateFields}
+      <div class="grid2">
+        <label>${transfer ? "Forrásfiók" : "Fiók"}<select data-f="account_id" data-rr="1">${this._options(b.accounts, v.account_id, "Válassz…")}</select></label>
+        ${second}
+      </div>
+      <label>Végösszeg (${esc(this._accCur(v.account_id))})<input type="text" inputmode="decimal" data-f="amount" value="${esc(v.amount)}"></label>
+      ${fxField}
+      ${sched ? "" : location}
+      ${lines}
+      <label>Megjegyzés<input type="text" data-f="note" value="${esc(v.note)}"></label>
+      ${active}`;
+  }
+
+  _updateRemain() {
+    const d = this._dlg;
+    const el = this._content.querySelector("#remain");
+    if (!d || !el) return;
+    const rest = Math.round((num(d.v.amount) - d.lines.reduce((a, l) => a + num(l.amount), 0)) * 100) / 100;
+    el.textContent = rest === 0 ? "A felosztás egyezik a végösszeggel." : `Még felosztandó: ${this._money(rest, this._accCur(d.v.account_id))}`;
+    el.className = `left ${rest === 0 ? "pos" : "neg"}`;
+  }
+
+  _openTx(mode, src) {
+    const firstAccount = (this._boot.accounts.find((a) => !a.archived) || {}).id || "";
+    const s = src || {};
+    const v = {
+      id: s.id || null,
+      kind: s.kind || "expense",
+      date: s.date || today(),
+      account_id: s.account_id || firstAccount,
+      to_account_id: s.to_account_id || "",
+      to_amount: s.to_amount ? String(s.to_amount) : "",
+      location_id: s.location_id || "",
+      partner_name: s.partner_name || "",
+      amount: s.amount !== undefined ? String(s.amount) : "",
+      note: s.note || "",
+      name: s.name || "",
+      freq: s.freq || "monthly",
+      interval_n: s.interval_n || 1,
+      next_due: s.next_due || today(),
+      end_date: s.end_date || "",
+      active: s.active !== undefined ? s.active : true,
+    };
+    const lines = (s.lines || []).map((l) => ({
+      category_id: l.category_id || "",
+      cost_center_id: l.cost_center_id || "",
+      amount: String(l.amount),
+      note: l.note || "",
+    }));
+    if (!lines.length) lines.push({ category_id: "", cost_center_id: "", amount: v.amount, note: "" });
+    const sched = mode === "sched";
+    this._dlg = {
+      type: "tx",
+      mode,
+      title: sched ? (v.id ? "Ütemezés szerkesztése" : "Új ütemezés") : v.id ? "Számla szerkesztése" : "Új számla",
+      v,
+      lines,
+      touched: lines.length > 1 || Boolean(v.id),
+      onSave: () => this._saveTx(),
+      onDelete: v.id
+        ? async () => {
+            await this._api(sched ? "schedule_delete" : "tx_delete", { id: v.id });
+          }
+        : null,
+      deleteText: sched
+        ? "Az ütemezés törlődik. A már kifizetett számlák megmaradnak."
+        : "A számla véglegesen törlődik.",
+    };
+    this._render();
+  }
+
+  async _saveTx() {
+    const d = this._dlg;
+    const v = d.v;
+    const payload = {
+      id: v.id,
+      kind: v.kind,
+      account_id: idOrNull(v.account_id),
+      to_account_id: idOrNull(v.to_account_id),
+      to_amount: v.to_amount ? num(v.to_amount) : null,
+      location_id: idOrNull(v.location_id),
+      partner_name: v.partner_name,
+      amount: num(v.amount),
+      note: v.note,
+      lines: d.lines.map((l) => ({
+        category_id: idOrNull(l.category_id),
+        cost_center_id: idOrNull(l.cost_center_id),
+        amount: num(l.amount),
+        note: l.note || "",
+      })),
+    };
+    if (d.mode === "sched") {
+      Object.assign(payload, {
+        name: v.name,
+        freq: v.freq,
+        interval_n: Number(v.interval_n) || 1,
+        next_due: v.next_due,
+        end_date: v.end_date || null,
+        active: Boolean(v.active),
+      });
+      await this._api("schedule_save", { schedule: payload });
+    } else {
+      payload.date = v.date;
+      await this._api("tx_save", { tx: payload });
+    }
+  }
+
+  _openConfirmSchedule(s) {
+    this._dlg = {
+      type: "simple",
+      title: `Kifizetve: ${s.name}`,
+      text: "A megerősítéssel a tétel valódi számlaként bekerül a könyvelésbe.",
+      saveLabel: "Kifizetve",
+      v: { date: today(), amount: String(s.amount), account_id: s.account_id },
+      fields: [
+        { key: "date", label: "Fizetés napja", type: "date" },
+        { key: "amount", label: "Tényleges összeg", type: "money" },
+        {
+          key: "account_id",
+          label: "Fiók",
+          type: "select",
+          options: this._options(
+            this._boot.accounts.filter((a) => a.currency === this._accCur(s.account_id)),
+            s.account_id
+          ),
+        },
+      ],
+      onSave: async (v) => {
+        await this._api("schedule_confirm", {
+          id: s.id,
+          date: v.date,
+          amount: num(v.amount),
+          account_id: idOrNull(v.account_id),
+        });
+      },
+    };
+    this._render();
+  }
+
+  _openMaster(table, item) {
+    const isAccount = table === "accounts";
+    const it = item || {};
+    const fields = [{ key: "name", label: "Név", type: "text" }];
+    if (isAccount) {
+      fields.push(
+        { key: "type", label: "Típus", type: "select", options: this._mapOptions(ACC_TYPE, it.type || "bank") },
+        { key: "opening_balance", label: "Nyitó egyenleg", type: "money" },
+        { key: "currency", label: "Pénznem (pl. HUF, EUR)", type: "text" }
+      );
+    }
+    if (table === "categories") {
+      const others = this._boot.categories.filter((c) => c.id !== it.id);
+      fields.push({
+        key: "parent_id",
+        label: "Főcsoport (ami alá tartozik)",
+        type: "select",
+        options: this._options(others, it.parent_id, "Nincs – ez főcsoport"),
+      });
+    }
+    if (it.id) fields.push({ key: "archived", label: "Archivált (új rögzítésnél nem választható)", type: "checkbox" });
+    this._dlg = {
+      type: "simple",
+      title: `${MASTER[table]} – ${it.id ? "szerkesztés" : "új"}`,
+      v: {
+        name: it.name || "",
+        type: it.type || "bank",
+        opening_balance: String(it.opening_balance || 0),
+        currency: it.currency || this._currency,
+        parent_id: it.parent_id || "",
+        archived: Boolean(it.archived),
+      },
+      fields,
+      onSave: async (v) => {
+        if (isAccount) {
+          await this._api("account_save", {
+            id: it.id || null,
+            name: v.name,
+            type: v.type,
+            opening_balance: num(v.opening_balance),
+            currency: v.currency,
+            archived: v.archived,
+          });
+        } else {
+          await this._api("master_save", {
+            table,
+            id: it.id || null,
+            name: v.name,
+            archived: v.archived,
+            parent_id: table === "categories" ? idOrNull(v.parent_id) : null,
+          });
+        }
+      },
+      onDelete: it.id
+        ? async () => {
+            const res = isAccount
+              ? await this._api("account_delete", { id: it.id })
+              : await this._api("master_delete", { table, id: it.id });
+            if (res.archived) this._toast("Használatban van, ezért törlés helyett archiválva lett.");
+          }
+        : null,
+      deleteText: "Ha már használatban van, törlés helyett archiválva lesz.",
+    };
+    this._render();
+  }
+
+  _startImport(file) {
+    const b = this._boot;
+    const hasData = b.accounts.length || b.categories.length || b.partners.length;
+    const run = async () => {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      }
+      const res = await this._api("import_financisto", {
+        data_b64: btoa(bin),
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        replace: true,
+      });
+      this._importResult = res;
+    };
+    this._dlg = {
+      type: "simple",
+      title: "Financisto mentés importálása",
+      text:
+        `Fájl: ${file.name}\n\n` +
+        (hasData
+          ? "FIGYELEM: az importálás minden meglévő adatot töröl és lecserél a mentés tartalmára."
+          : "Az adatbázis üres, a mentés teljes tartalma betöltődik."),
+      saveLabel: "Importálás",
+      danger: Boolean(hasData),
+      v: {},
+      onSave: run,
+    };
+    this._render();
+  }
+
+  _showImportResult(r) {
+    const lines = [
+      `Fiókok: ${r.accounts}`,
+      `Számlák: ${r.transactions} (${r.lines} tételsorral), ebből átvezetés: ${r.transfers}`,
+      `Nyitó egyenlegek: ${r.opening}`,
+      `Partnerek: ${r.partners} · Árucsoportok: ${r.categories}`,
+      `Költséghelyek: ${r.cost_centers} · Helyek: ${r.locations}`,
+      `Ütemezett tételek: ${r.schedules} · Árfolyamok: ${r.rates}`,
+    ];
+    if (r.schedules_skipped.length) lines.push(`Nem értelmezhető ütemezés: ${r.schedules_skipped.join(", ")}`);
+    if (r.skipped) lines.push(`Kihagyott (nulla összegű vagy hibás) tétel: ${r.skipped}`);
+    if (r.split_fixed) lines.push(`Kiegészített felosztás: ${r.split_fixed}`);
+    if (r.templates_skipped) lines.push(`Kihagyott sablon: ${r.templates_skipped}`);
+    if (r.budgets_skipped) lines.push(`Kihagyott költségkeret: ${r.budgets_skipped}`);
+    lines.push(
+      r.balance_mismatches.length
+        ? "Egyenleg-eltérés: " +
+            r.balance_mismatches.map((m) => `${m.name} (itt ${m.imported}, Financisto ${m.financisto})`).join("; ")
+        : "Minden fiók egyenlege egyezik a Financistóval."
+    );
+    this._dlg = {
+      type: "simple",
+      title: "Az importálás kész",
+      text: lines.join("\n"),
+      saveLabel: "Rendben",
+      v: {},
+      onSave: async () => {},
+    };
+    this._render();
+  }
+
+  // -------------------------------------------------------------- események
+
+  _onField(e, isChange) {
+    const el = e.target;
+    if (!el || !el.dataset) return;
+    const value = el.type === "checkbox" ? el.checked : el.value;
+    const d = this._dlg;
+    if (el.dataset.f && d) {
+      d.v[el.dataset.f] = value;
+      if (d.type === "tx") {
+        if (el.dataset.f === "amount" && !d.touched && d.lines.length === 1) {
+          d.lines[0].amount = value;
+          const lineInput = this._content.querySelector('[data-lf="amount"][data-i="0"]');
+          if (lineInput) lineInput.value = value;
+        }
+        this._updateRemain();
+        if (isChange && el.dataset.rr) this._render();
+      }
+      return;
+    }
+    if (el.dataset.lf && d && d.type === "tx") {
+      d.lines[Number(el.dataset.i)][el.dataset.lf] = value;
+      if (el.dataset.lf === "amount") d.touched = true;
+      this._updateRemain();
+      return;
+    }
+    if (!isChange) return;
+    if (el.dataset.import) {
+      const file = el.files && el.files[0];
+      if (file) this._startImport(file);
+      return;
+    }
+    if (el.dataset.flt) {
+      this._txFilter[el.dataset.flt] = value;
+      this._run(async () => {
+        await this._loadView();
+        this._render();
+      });
+    } else if (el.dataset.rep) {
+      this._rep[el.dataset.rep] = value;
+      this._run(async () => {
+        await this._loadView();
+        this._render();
+      });
+    }
+  }
+
+  _onClick(e) {
+    const el = e.target.closest ? e.target.closest("[data-act]") : null;
+    if (!el) return;
+    const act = el.dataset.act;
+    const id = Number(el.dataset.id);
+    const d = this._dlg;
+    switch (act) {
+      case "menu":
+        this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
+        break;
+      case "nav":
+        this._view = el.dataset.view;
+        this._data = {};
+        this._render();
+        this._run(() => this._load());
+        break;
+      case "tx-new":
+        if (!this._boot) break;
+        if (!this._boot.accounts.some((a) => !a.archived)) {
+          this._toast("Előbb vegyél fel egy fiókot a Törzsadatok fülön.");
+          break;
+        }
+        this._openTx("tx");
+        break;
+      case "tx-edit":
+        this._run(async () => this._openTx("tx", await this._api("tx_get", { id })));
+        break;
+      case "sch-new":
+        if (!this._boot.accounts.some((a) => !a.archived)) {
+          this._toast("Előbb vegyél fel egy fiókot a Törzsadatok fülön.");
+          break;
+        }
+        this._openTx("sched");
+        break;
+      case "sch-edit": {
+        const s = (this._data.sched || []).find((x) => x.id === id);
+        if (s) this._openTx("sched", s);
+        break;
+      }
+      case "sch-confirm": {
+        const s =
+          (this._data.sched || []).find((x) => x.id === id) ||
+          this._boot.summary.due.find((x) => x.id === id);
+        if (s) this._openConfirmSchedule(s);
+        break;
+      }
+      case "sch-skip":
+        this._dlg = {
+          type: "simple",
+          title: "Kihagyod ezt az alkalmat?",
+          text: "Nem jön létre számla, az ütemezés a következő esedékességre lép.",
+          saveLabel: "Kihagyás",
+          v: {},
+          onSave: async () => {
+            await this._api("schedule_skip", { id });
+          },
+        };
+        this._render();
+        break;
+      case "tip": {
+        const tipEl = this._content.querySelector(`#tip-${el.dataset.target}`);
+        if (tipEl) tipEl.textContent = el.dataset.tip;
+        break;
+      }
+      case "r-new":
+        this._openRate();
+        break;
+      case "r-edit":
+        this._openRate(this._boot.rates.find((x) => x.id === id));
+        break;
+      case "m-new":
+        this._openMaster(el.dataset.table);
+        break;
+      case "m-edit":
+        this._openMaster(
+          el.dataset.table,
+          this._boot[el.dataset.table].find((x) => x.id === id)
+        );
+        break;
+      case "line-add": {
+        const rest = Math.round((num(d.v.amount) - d.lines.reduce((a, l) => a + num(l.amount), 0)) * 100) / 100;
+        d.lines.push({ category_id: "", cost_center_id: "", amount: rest > 0 ? String(rest) : "", note: "" });
+        d.touched = true;
+        this._render();
+        break;
+      }
+      case "line-del":
+        d.lines.splice(Number(el.dataset.i), 1);
+        this._render();
+        break;
+      case "dlg-close":
+        this._dlg = null;
+        this._render();
+        break;
+      case "dlg-del":
+        this._dlg = {
+          type: "simple",
+          title: "Biztosan törlöd?",
+          text: d.deleteText || "",
+          saveLabel: "Törlés",
+          danger: true,
+          v: {},
+          onSave: d.onDelete,
+        };
+        this._render();
+        break;
+      case "dlg-save":
+        this._run(async () => {
+          await d.onSave(d.v);
+          this._dlg = null;
+          await this._load();
+          if (this._importResult) {
+            const result = this._importResult;
+            this._importResult = null;
+            this._showImportResult(result);
+          }
+        });
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+if (!customElements.get("hu-penzugyek-panel")) {
+  customElements.define("hu-penzugyek-panel", HuPenzugyekPanel);
+}

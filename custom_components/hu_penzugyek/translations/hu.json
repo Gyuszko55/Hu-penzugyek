@@ -1,0 +1,27 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Pénzügyek",
+        "description": "Háztartási pénzügyi nyilvántartás. Az adatok a Home Assistant konfigurációs mappájában, a hu_penzugyek.db fájlban tárolódnak.",
+        "data": {
+          "currency": "Pénznem (pl. HUF)"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Az integráció már be van állítva."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Pénzügyek beállításai",
+        "data": {
+          "notify_service": "Értesítő szolgáltatás az esedékes tételekhez (pl. notify.mobile_app_telefonom)",
+          "allow_non_admin": "Nem adminisztrátor felhasználók is használhatják"
+        }
+      }
+    }
+  }
+}

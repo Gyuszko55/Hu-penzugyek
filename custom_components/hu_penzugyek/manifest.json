@@ -1,0 +1,22 @@
+{
+  "domain": "hu_penzugyek",
+  "name": "Pénzügyek",
+  "codeowners": [
+    "@Gyuszko55"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http",
+    "frontend",
+    "panel_custom",
+    "websocket_api",
+    "persistent_notification"
+  ],
+  "documentation": "https://github.com/Gyuszko55/hu-penzugyek",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Gyuszko55/hu-penzugyek/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.3.0"
+}

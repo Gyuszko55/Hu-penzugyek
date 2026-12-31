@@ -1,0 +1,27 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Pénzügyek (Finances)",
+        "description": "Household finance tracking. Data is stored in hu_penzugyek.db inside the Home Assistant config folder.",
+        "data": {
+          "currency": "Currency (e.g. HUF)"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "The integration is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Pénzügyek options",
+        "data": {
+          "notify_service": "Notify service for due items (e.g. notify.mobile_app_my_phone)",
+          "allow_non_admin": "Allow non-admin users"
+        }
+      }
+    }
+  }
+}
