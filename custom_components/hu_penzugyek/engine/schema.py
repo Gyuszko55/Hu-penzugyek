@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -97,6 +97,20 @@ CREATE TABLE IF NOT EXISTS budget_categories (
     category_id INTEGER NOT NULL REFERENCES categories(id),
     PRIMARY KEY (budget_id, category_id)
 );
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    entity TEXT NOT NULL,
+    entity_id INTEGER,
+    action TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    old_data TEXT,
+    new_data TEXT,
+    source TEXT NOT NULL DEFAULT '',
+    restored_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log (entity, entity_id);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

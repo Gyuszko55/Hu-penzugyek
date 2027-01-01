@@ -137,7 +137,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def _add_transaction(call: ServiceCall) -> ServiceResponse:
         """Bizonylat felvétele automatizmusból, szkriptből vagy hangvezérlésből."""
         try:
-            result = await hass.async_add_executor_job(db.call, "quick_add", dict(call.data))
+            result = await hass.async_add_executor_job(db.call, "quick_add", dict(call.data), "szolgáltatás")
         except ValidationError as err:
             raise ServiceValidationError(str(err)) from err
         _async_after_write(hass)
@@ -265,7 +265,7 @@ async def ws_call(
         connection.send_error(msg["id"], "unknown_method", f"Ismeretlen művelet: {method}")
         return
     try:
-        result = await hass.async_add_executor_job(runtime.db.call, method, msg.get("params") or {})
+        result = await hass.async_add_executor_job(runtime.db.call, method, msg.get("params") or {}, "panel")
     except ValidationError as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return
@@ -284,6 +284,9 @@ def _async_after_write(hass: HomeAssistant) -> None:
     runtime = _runtime(hass)
     if runtime is None:
         return
+    # A módosítások eseményként is megjelennek, automatizmusok indíthatók róluk.
+    for kind, data in runtime.db.pop_events():
+        hass.bus.async_fire(f"{DOMAIN}_{kind}", data)
 
     async def _refresh() -> None:
         await runtime.coordinator.async_refresh()

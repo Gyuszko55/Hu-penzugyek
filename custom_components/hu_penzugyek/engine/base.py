@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import threading
 from datetime import date
@@ -10,8 +11,11 @@ from typing import Any
 from .. import backup as _backup
 from ..core.dates import Clock
 from ..core.exceptions import ValidationError
-from .api import API_METHODS
+from .api import API_METHODS, WRITE_METHODS
+from .audit import SPENDING
 from .schema import SCHEMA_VERSION, _MIGRATE_V1, _SCHEMA
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class Core:
@@ -23,6 +27,7 @@ class Core:
         # Az idő forrása: az integráció a Home Assistant időzónás óráját adja át.
         self._clock = Clock(now)
         self.startup_backup: dict[str, Any] | None = None
+        self._events: list[tuple[str, dict[str, Any]]] = []
         self._lock = threading.RLock()
         self._conn: sqlite3.Connection | None = None
 
@@ -77,16 +82,29 @@ class Core:
                 self._conn.close()
                 self._conn = None
 
-    def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
-        """Egy API-metódus futtatása tranzakcióban."""
+    def call(self, method: str, params: dict[str, Any] | None = None, source: str = "") -> Any:
+        """Egy API-metódus futtatása tranzakcióban; a módosítások a változásnaplóba is bekerülnek."""
         if method not in API_METHODS:
             raise ValidationError(f"Ismeretlen művelet: {method}")
+        params = params or {}
         with self._lock:
             if self._conn is None:
                 raise ValidationError("Az adatbázis nincs megnyitva.")
             try:
-                result = getattr(self, f"_{method}")(**(params or {}))
+                writing = method in WRITE_METHODS
+                before = self._audit_before(method, params) if writing else None
+                budgets = self._budget_states() if method in SPENDING else None
+                result = getattr(self, f"_{method}")(**params)
+                events: list[tuple[str, dict[str, Any]]] = []
+                if writing:
+                    try:
+                        events = self._audit_after(method, params, result, before, source)
+                        if budgets is not None:
+                            events += self._budget_events(budgets)
+                    except Exception:  # noqa: BLE001 – a naplózás hibája ne akadályozza meg magát a műveletet
+                        _LOGGER.exception("A változásnapló írása nem sikerült (%s)", method)
                 self._conn.commit()
+                self._events.extend(events)
                 return result
             except sqlite3.IntegrityError as err:
                 self._conn.rollback()
@@ -101,6 +119,12 @@ class Core:
             except Exception:
                 self._conn.rollback()
                 raise
+
+    def pop_events(self) -> list[tuple[str, dict[str, Any]]]:
+        """A legutóbbi módosítások eseményei (a Home Assistant felé kibocsátáshoz); kiolvasáskor ürül."""
+        with self._lock:
+            events, self._events = self._events, []
+        return events
 
     def _q(self, sql: str, args: tuple | list = ()) -> list[sqlite3.Row]:
         return self._conn.execute(sql, args).fetchall()

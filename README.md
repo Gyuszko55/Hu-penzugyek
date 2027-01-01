@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.17.0 (kísérleti változat)
+Verzió: 0.18.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -199,6 +199,29 @@ mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 - **Újabb adatbázis:** ha az adatbázist újabb verzió készítette, mint a telepített integráció, az
   integráció nem nyitja meg (és nem módosítja), hanem frissítést kér.
 
+## Változásnapló és események
+
+- **Változásnapló:** minden rögzítés, módosítás és törlés bekerül (mikor, mi, honnan: panel vagy
+  szolgáltatás), a módosítás előtti állapottal együtt. A Törzsadatok fül „Változásnapló” kártyáján
+  olvasható; a **törölt bizonylat innen visszahozható**. A napló a művelettel egy adatbázis-tranzakcióban
+  íródik, a legutóbbi 5000 bejegyzés marad meg.
+- **Home Assistant-események** (automatizmus indítható róluk):
+  `hu_penzugyek_transaction_created`, `hu_penzugyek_transaction_updated`,
+  `hu_penzugyek_transaction_deleted` (adatok: `transaction_id`, `kind`, `amount`, `currency`, `date`,
+  `account`, `partner`, `category`), valamint `hu_penzugyek_budget_warning` és
+  `hu_penzugyek_budget_exceeded`, amikor egy költségkeret egy bizonylat hatására kerül figyelmeztető vagy
+  túllépett állapotba (`budget_id`, `name`, `amount`, `spent`, `projected`).
+
+```yaml
+trigger:
+  - platform: event
+    event_type: hu_penzugyek_budget_exceeded
+action:
+  - action: notify.mobile_app_telefon
+    data:
+      message: "Túllépted a(z) {{ trigger.event.data.name }} keretet."
+```
+
 ## Tesztek
 
 A pénzügyi motor Home Assistant nélkül is fut. A `tests/` mappa kitalált mintaadattal ellenőrzi a
@@ -237,7 +260,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.17.0)
+## Ismert korlátok (0.18.0)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

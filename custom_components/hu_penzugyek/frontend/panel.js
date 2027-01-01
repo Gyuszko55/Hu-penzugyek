@@ -448,6 +448,7 @@ class HuPenzugyekPanel extends HTMLElement {
     } else if (this._view === "master") {
       await this._loadRezsi(true);
       d.backups = (await this._api("backup_list")).items;
+      d.audit = await this._api("audit_list", { limit: this._auditLimit || 20 });
       d.health = await this._api("health");
     } else if (this._view === "reports") {
       const r = this._rep;
@@ -952,6 +953,24 @@ class HuPenzugyekPanel extends HTMLElement {
       <div class="s" style="margin-top:8px">Mentés magától is készül: naponta egyszer, verziófrissítés előtt, Financisto-importálás előtt és visszaállítás előtt.
         A fájlok a Home Assistant <code>config/hu_penzugyek_backups</code> mappájában vannak.</div>
       ${rows || `<div class="empty">Még nincs mentés.</div>`}</div>`;
+  }
+
+  // Változásnapló: ki, mikor, mit rögzített, módosított vagy törölt; a törölt bizonylat visszahozható.
+  _auditCard() {
+    const a = this._data.audit;
+    if (!a || !a.items) return "";
+    const rows = a.items
+      .map(
+        (r) => `<div class="row"><div class="grow"><div class="t"><b>${esc(r.label)}</b>${r.restored ? ` <span class="s">(visszahozva)</span>` : ""}</div>
+            <div class="s">${esc(r.summary)}</div>
+            <div class="s">${esc(r.at.replace("T", " "))}${r.source ? ` · ${esc(r.source)}` : ""}</div></div>
+          ${r.can_restore ? `<button class="btn" data-act="audit-restore" data-id="${r.id}" title="A törölt bizonylat újra felvétele">Visszahozás</button>` : ""}</div>`
+      )
+      .join("");
+    const more = a.total > a.items.length ? `<div class="actions" style="justify-content:center;margin-top:10px"><button class="btn" data-act="audit-more">Korábbi bejegyzések (${a.total - a.items.length})</button></div>` : "";
+    return `<div class="card"><h2>Változásnapló</h2>
+      <div class="s">Minden rögzítés, módosítás és törlés ide kerül. A törölt bizonylat innen visszahozható.</div>
+      ${rows || `<div class="empty">Még nincs bejegyzés.</div>`}${more}</div>`;
   }
 
   // Kézi ráhagyás az alsó sáv alatt, ha a telefon rendszersávja az eszközön mégis rátakarna.
@@ -1548,6 +1567,7 @@ class HuPenzugyekPanel extends HTMLElement {
           felosztással, partnerek, kategóriák, költséghelyek, helyek és az ütemezett tételek.</div>
         <input type="file" data-import="1" style="margin-top:8px"></div>
       ${this._safetyCard()}
+      ${this._auditCard()}
       <div class="card"><h2>Megjelenítés</h2>
         <label>Az alsó műveletsáv megemelése (képpont)
           <input type="number" min="0" max="120" step="4" data-ui="gap" value="${this._gap}"></label>
@@ -2817,6 +2837,17 @@ class HuPenzugyekPanel extends HTMLElement {
         this._run(async () => {
           await this._loadView();
           this._render();
+        });
+        break;
+      case "audit-more":
+        this._auditLimit = (this._auditLimit || 20) + 50;
+        this._run(() => this._load());
+        break;
+      case "audit-restore":
+        this._run(async () => {
+          await this._api("tx_restore", { audit_id: id });
+          await this._load();
+          this._toast("A bizonylat visszakerült.");
         });
         break;
       case "bk-create":
