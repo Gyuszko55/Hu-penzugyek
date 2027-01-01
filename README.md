@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.8.2 (kísérleti változat)
+Verzió: 0.9.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -79,6 +79,11 @@ törlöd, újra megjelenik. A Rezsikövetőben már kifizetett számlák itt nem
   dátum és az időpont; bármelyikre koppintva szerkeszthető. Állapotok: nem egyeztetett, függőben, elszámolva, egyeztetve; a listában a sor bal szélén
   színes sáv jelzi. Az állapot tájékoztató jellegű, az egyenleget nem befolyásolja.
 - A napon belüli sorrend és az egyenleg az időponthoz igazodik.
+- Az **űrlap törzse** is a Financisto szerint épül fel: soronként felirat, alatta az érték, jobbra ikonok.
+  A piros mínusz törli a mező értékét, a zöld plusz új partnert, kategóriát, helyet vagy költséghelyet vesz
+  fel, a kék megosztás ikon több tételsorra bontja a bizonylatot (a kategória helyén ekkor „[Megosztás…]”
+  áll, alatta a megosztatlan összeg és a tételsorok). Az összeg előtti gomb a kiadás és a bevétel között
+  vált, az összeg utáni számológép ikon mini számológépet nyit – a tételsoroknál is.
 - Meglévő bizonylatból a **Másolat** gombbal új készíthető.
 
 ## Kategóriák lefúrása
@@ -154,7 +159,7 @@ Az integráció „Beállítás” gombja alatt:
 Minden adat a `config/hu_penzugyek.db` SQLite fájlban van, így a Home Assistant
 mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
-## Ismert korlátok (0.8.2)
+## Ismert korlátok (0.9.0)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

@@ -58,6 +58,13 @@ const ICONS = {
   reports: '<path d="M3 20h19M6 20v-8M11 20V5M16 20v-6M21 20V9"/>',
   master: '<path d="M4 7h16M4 12h16M4 17h16"/>',
 };
+// Az űrlap ikonjai: mínusz (törlés), plusz (új), megosztás (több tételsor), számológép.
+const IB = {
+  minus: '<path d="M6 12h12"/>',
+  plus: '<path d="M12 6v12M6 12h12"/>',
+  split: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
+  calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',
+};
 const NONE = "(nincs megadva)";
 // Az ütemezéseknél és a Rezsikövető fizetendőinél ennyi napra előre látszanak a tételek (a lejártak mindig).
 const HORIZON_DAYS = 30;
@@ -114,6 +121,23 @@ const STYLE = `
   nav button { flex:1 1 0; padding:10px 0 8px; border:0; background:none; color:var(--secondary-text-color);
     font:inherit; cursor:pointer; border-bottom:3px solid transparent; display:flex; justify-content:center; }
   nav svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .frow { display:flex; align-items:flex-end; gap:2px; border-bottom:1px solid var(--divider-color); padding:4px 0 2px; }
+  .flabel { font-size:12.5px; color:var(--secondary-text-color); }
+  .frow select, .frow input[type=text] { border:0; background:transparent; padding:5px 0; font-size:16px; border-radius:0; }
+  .fval { padding:5px 0; font-size:16px; }
+  .ib { flex:0 0 auto; width:40px; height:40px; border-radius:50%; border:0; background:none; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; color:var(--secondary-text-color); padding:0; }
+  .ib svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
+  .ib.minus { color:var(--error-color, #db4437); }
+  .ib.plus { color:var(--success-color, #43a047); }
+  .ib.split { color:var(--primary-color); }
+  .ib.split.on { background:var(--primary-color); color:#fff; }
+  .splits { border-left:3px solid var(--primary-color); padding-left:8px; }
+  .calc-display { font-size:24px; text-align:right; padding:10px; border-radius:8px; min-height:50px; word-break:break-all;
+    background:var(--secondary-background-color, rgba(127,127,127,.18)); font-variant-numeric:tabular-nums; }
+  .calc-keys { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
+  .calc-keys .btn { padding:13px 0; font-size:19px; }
+  .calc-keys .op { color:var(--primary-color); font-weight:600; }
   .hdr { display:flex; gap:6px; }
   .hbtn { position:relative; display:flex; align-items:center; justify-content:center; min-height:46px; border-radius:8px;
     background:var(--secondary-background-color, rgba(127,127,127,.18)); font-size:16px; padding:0 10px; overflow:hidden; }
@@ -168,11 +192,9 @@ const STYLE = `
   .overlay { position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:10; display:flex;
     align-items:flex-start; justify-content:center; padding:12px; overflow:auto; }
   .dlg { background:var(--card-background-color); border-radius:14px; padding:16px; width:100%;
-    max-width:560px; display:grid; gap:10px; margin:auto 0; }
+    max-width:560px; display:grid; grid-template-columns:minmax(0, 1fr); gap:10px; margin:auto 0; }
   .dlg h2 { margin:0; font-size:18px; font-weight:500; }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  .line { border:1px solid var(--divider-color); border-radius:10px; padding:8px; display:grid; gap:6px; }
-  .line .head { display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--secondary-text-color); }
   #remain { font-size:13.5px; }
   .actions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
   .actions .left { margin-right:auto; }
@@ -211,7 +233,7 @@ const STYLE = `
   .tip { min-height:18px; margin-top:4px; }
   .warn { color:var(--warning-color, #ffa600); font-size:12.5px; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#323232; color:#fff;
-    padding:10px 16px; border-radius:8px; z-index:20; max-width:90%; display:none; }
+    padding:10px 16px; border-radius:8px; z-index:100; max-width:90%; display:none; }
 `;
 
 class HuPenzugyekPanel extends HTMLElement {
@@ -222,6 +244,7 @@ class HuPenzugyekPanel extends HTMLElement {
     this._boot = null;
     this._data = {};
     this._dlg = null;
+    this._subs = [];
     this._expanded = new Set();
     const [from] = periodRange("this_month");
     this._txFilter = { date_from: from, date_to: "", account_id: "", search: "" };
@@ -472,7 +495,7 @@ class HuPenzugyekPanel extends HTMLElement {
       </div>
       <nav>${tabs}</nav>
       <main>${body}</main>
-      ${this._dlg ? this._renderDialog() : ""}`;
+      ${this._dlg ? this._renderDialog() : ""}${this._renderSubs()}`;
     const newDlg = this._content.querySelector(".overlay");
     if (newDlg) newDlg.scrollTop = dlgScroll;
     if (this._dlg && this._dlg.type === "tx") this._updateRemain();
@@ -1273,55 +1296,256 @@ class HuPenzugyekPanel extends HTMLElement {
            <div class="hbtn htime" title="Időpont">${esc(v.time ? v.time.replace(/^0/, "") : "–:–")}
              <input type="time" data-f="time" data-rr="1" aria-label="Időpont" value="${esc(v.time)}"></div>
          </div>`;
-    const second = transfer
-      ? `<label>Célszámla<select data-f="to_account_id" data-rr="1">${this._options(b.accounts, v.to_account_id, "Válassz…")}</select></label>`
-      : `<label>Partner<input type="text" data-f="partner_name" list="partners" value="${esc(v.partner_name)}" placeholder="új név is beírható">
+    // A törzs a Financisto tranzakció-űrlapja szerint: soronként felirat, alatta az érték, jobbra az
+    // ikonok – piros mínusz: törlés, zöld plusz: új felvétele, kék megosztás: több tételsor.
+    const ib = (cls, act, title, icon, extra = "") =>
+      `<button type="button" class="ib ${cls}" data-act="${act}" ${extra} title="${title}" aria-label="${title}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></button>`;
+    const minus = (field) => ib("minus", "fx-clear", "Törlés", IB.minus, `data-field="${field}"`);
+    const plus = (table) => ib("plus", "fx-add", "Új felvétele", IB.plus, `data-table="${table}"`);
+    const frow = (label, control, buttons = "") =>
+      `<div class="frow"><div class="grow"><div class="flabel">${label}</div>${control}</div>${buttons}</div>`;
+    const l0 = d.lines[0] || {};
+    const cur = this._accCur(v.account_id);
+    const sign = transfer
+      ? ""
+      : ib(`sign ${v.kind === "income" ? "plus" : "minus"}`, "fx-sign", v.kind === "income" ? "Bevétel (koppints a kiadáshoz)" : "Kiadás (koppints a bevételhez)", v.kind === "income" ? IB.plus : IB.minus);
+    const rows = [];
+    rows.push(frow("Típus", `<select data-f="kind" data-rr="1">${this._mapOptions(KIND, v.kind)}</select>`));
+    rows.push(
+      frow(
+        transfer ? "Forrásszámla" : "Számla",
+        `<select data-f="account_id" data-rr="1">${this._options(b.accounts, v.account_id, "Válassz…")}</select>`
+      )
+    );
+    if (transfer) {
+      rows.push(
+        frow("Célszámla", `<select data-f="to_account_id" data-rr="1">${this._options(b.accounts, v.to_account_id, "Válassz…")}</select>`)
+      );
+    } else {
+      rows.push(
+        frow(
+          "Partner",
+          `<input type="text" data-f="partner_name" list="partners" value="${esc(v.partner_name)}" placeholder="válassz vagy írj be újat">
            <datalist id="partners">${b.partners
              .filter((p) => !p.archived)
              .map((p) => `<option value="${esc(p.name)}"></option>`)
-             .join("")}</datalist></label>`;
-    const lines = transfer
-      ? ""
-      : `<div class="s">Felosztás – mit vettél, és hova költségeled</div>
-         ${d.lines
-           .map(
-             (l, i) => `<div class="line">
-               <div class="head"><span class="grow">${i + 1}. tétel</span>
-                 ${d.lines.length > 1 ? `<button class="icon" data-act="line-del" data-i="${i}" title="Sor törlése">×</button>` : ""}</div>
-               <div class="grid2">
-                 <label>Kategória<select data-lf="category_id" data-i="${i}">${this._options(b.categories, l.category_id, NONE)}</select></label>
-                 <label>Költséghely<select data-lf="cost_center_id" data-i="${i}">${this._options(b.cost_centers, l.cost_center_id, NONE)}</select></label>
-               </div>
-               <div class="grid2">
-                 <label>Összeg<input type="text" inputmode="decimal" data-lf="amount" data-i="${i}" value="${esc(l.amount)}"></label>
-                 <label>Megjegyzés<input type="text" data-lf="note" data-i="${i}" value="${esc(l.note)}"></label>
-               </div></div>`
-           )
-           .join("")}
-         <div class="actions"><span id="remain" class="left"></span>
-           <button class="btn" data-act="line-add">+ Tétel</button></div>`;
-    const fxField =
-      transfer && !sched && v.to_account_id && this._accCur(v.account_id) !== this._accCur(v.to_account_id)
-        ? `<label>Jóváírt összeg (${esc(this._accCur(v.to_account_id))})<input type="text" inputmode="decimal" data-f="to_amount" value="${esc(v.to_amount)}"></label>`
-        : "";
-    const location = transfer
-      ? ""
-      : `<label>Hely<select data-f="location_id">${this._options(b.locations, v.location_id, NONE)}</select></label>`;
+             .join("")}</datalist>`,
+          minus("partner_name") + plus("partners")
+        )
+      );
+      rows.push(
+        d.split
+          ? frow("Kategória", `<div class="fval">[Megosztás…]</div>`, ib("split on", "fx-unsplit", "Megosztás megszüntetése", IB.split))
+          : frow(
+              "Kategória",
+              `<select data-l0="category_id">${this._options(b.categories, l0.category_id, NONE)}</select>`,
+              ib("split", "fx-split", "Megosztás több tételsorra", IB.split) + minus("l0:category_id") + plus("categories")
+            )
+      );
+    }
+    rows.push(
+      frow(
+        `Összeg (${esc(cur)})`,
+        `<div style="display:flex;align-items:center;gap:4px">${sign}<input type="text" inputmode="decimal" data-f="amount" value="${esc(v.amount)}" placeholder="0" style="text-align:right;font-size:20px"></div>`,
+        ib("", "calc-open", "Számológép", IB.calc, `data-target="amount"`)
+      )
+    );
+    if (transfer && !sched && v.to_account_id && cur !== this._accCur(v.to_account_id)) {
+      rows.push(
+        frow(
+          `Jóváírt összeg (${esc(this._accCur(v.to_account_id))})`,
+          `<input type="text" inputmode="decimal" data-f="to_amount" value="${esc(v.to_amount)}" placeholder="0" style="text-align:right;font-size:20px">`,
+          ib("", "calc-open", "Számológép", IB.calc, `data-target="to_amount"`)
+        )
+      );
+    }
+    if (!transfer && d.split) {
+      const catName = (id) => (b.categories.find((c) => c.id === Number(id)) || {}).name || NONE;
+      const ccName = (id) => (b.cost_centers.find((c) => c.id === Number(id)) || {}).name || "";
+      rows.push(frow("Megosztatlan összeg", `<div id="remain" class="fval"></div>`, ib("plus", "ln-add", "Új tételsor", IB.plus)));
+      rows.push(
+        `<div class="splits">${
+          d.lines
+            .map(
+              (l, i) => `<div class="row click" data-act="ln-edit" data-i="${i}">
+                <div class="grow t"><b>${esc(catName(l.category_id))}</b>${l.cost_center_id ? ` <span class="c-cc">${esc(ccName(l.cost_center_id))}</span>` : ""}${l.note ? ` ${esc(l.note)}` : ""}</div>
+                <div class="amt ${v.kind === "income" ? "pos" : "neg"}">${v.kind === "income" ? "+" : "−"}${this._money(num(l.amount), cur)}</div>
+                ${ib("minus", "ln-del", "Tételsor törlése", IB.minus, `data-i="${i}"`)}</div>`
+            )
+            .join("") || `<div class="empty">Még nincs tételsor – a zöld plusszal adhatsz hozzá.</div>`
+        }</div>`
+      );
+    }
+    if (!transfer && !sched) {
+      rows.push(
+        frow(
+          "Hely (helység, város vagy online)",
+          `<select data-f="location_id">${this._options(b.locations, v.location_id, NONE)}</select>`,
+          minus("location_id") + plus("locations")
+        )
+      );
+    }
+    rows.push(frow("Megjegyzés", `<input type="text" data-f="note" value="${esc(v.note)}">`));
+    if (!transfer) {
+      rows.push(
+        d.split
+          ? frow(
+              "Költséghely (projekt) – új tételsorokhoz",
+              `<select data-f="default_cc">${this._options(b.cost_centers, v.default_cc, NONE)}</select>`,
+              minus("default_cc") + plus("cost_centers")
+            )
+          : frow(
+              "Költséghely (projekt)",
+              `<select data-l0="cost_center_id">${this._options(b.cost_centers, l0.cost_center_id, NONE)}</select>`,
+              minus("l0:cost_center_id") + plus("cost_centers")
+            )
+      );
+    }
     const active = sched
       ? `<label class="check"><input type="checkbox" data-f="active" ${v.active ? "checked" : ""}> Aktív</label>`
       : "";
-    return `${header}<label>Típus<select data-f="kind" data-rr="1">${this._mapOptions(KIND, v.kind)}</select></label>
-      ${dateFields}
-      <div class="grid2">
-        <label>${transfer ? "Forrásszámla" : "Számla"}<select data-f="account_id" data-rr="1">${this._options(b.accounts, v.account_id, "Válassz…")}</select></label>
-        ${second}
-      </div>
-      <label>Végösszeg (${esc(this._accCur(v.account_id))})<input type="text" inputmode="decimal" data-f="amount" value="${esc(v.amount)}"></label>
-      ${fxField}
-      ${sched ? "" : location}
-      ${lines}
-      <label>Megjegyzés<input type="text" data-f="note" value="${esc(v.note)}"></label>
-      ${active}${this._extNote(d)}`;
+    return `${header}${dateFields}${rows.join("")}${active}${this._extNote(d)}`;
+  }
+
+  // ------------------------------------------------ az űrlap segédablakai
+  // Új törzsadat, tételsor és számológép: a bizonylat fölé nyíló kis ablakok (egymásra is nyílhatnak).
+  _renderSubs() {
+    if (!this._dlg || this._dlg.type !== "tx" || !this._subs || !this._subs.length) return "";
+    const b = this._boot;
+    return this._subs
+      .map((sub, i) => {
+        let title = "";
+        let body = "";
+        let ok = "Rendben";
+        if (sub.type === "add") {
+          title = { partners: "Új partner", categories: "Új kategória", locations: "Új hely", cost_centers: "Új költséghely" }[sub.table];
+          ok = "Hozzáadás";
+          body =
+            `<label>Név<input type="text" data-sf="name" value="${esc(sub.v.name)}"></label>` +
+            (sub.table === "categories"
+              ? `<label>Főkategória (ami alá tartozik)<select data-sf="parent_id">${this._options(b.categories, sub.v.parent_id, "Nincs – ez főkategória")}</select></label>`
+              : "");
+        } else if (sub.type === "line") {
+          title = sub.index === null ? "Új tételsor" : "Tételsor szerkesztése";
+          body = `<label>Kategória<select data-sf="category_id">${this._options(b.categories, sub.v.category_id, NONE)}</select></label>
+            <label>Költséghely (projekt)<select data-sf="cost_center_id">${this._options(b.cost_centers, sub.v.cost_center_id, NONE)}</select></label>
+            <div class="frow"><div class="grow"><div class="flabel">Összeg</div>
+              <input type="text" inputmode="decimal" data-sf="amount" value="${esc(sub.v.amount)}" placeholder="0" style="text-align:right;font-size:20px"></div>
+              <button type="button" class="ib" data-act="calc-open" data-target="line" title="Számológép" aria-label="Számológép"><svg viewBox="0 0 24 24" aria-hidden="true">${IB.calc}</svg></button></div>
+            <label>Megjegyzés<input type="text" data-sf="note" value="${esc(sub.v.note)}"></label>`;
+        } else if (sub.type === "calc") {
+          title = "Számológép";
+          const keys = ["7", "8", "9", "÷", "4", "5", "6", "×", "1", "2", "3", "−", "0", ",", "⌫", "+", "C", "="];
+          body = `<div class="calc-display" id="calc-display">${esc(sub.expr || "0")}</div>
+            <div class="calc-keys">${keys
+              .map((k) => `<button type="button" class="btn ${/[÷×−+=]/.test(k) ? "op" : ""}" ${k === "=" ? 'style="grid-column:span 3"' : ""} data-act="calc-key" data-k="${k}">${k}</button>`)
+              .join("")}</div>`;
+        }
+        return `<div class="overlay" style="z-index:${30 + i}"><div class="dlg" style="max-width:380px"><h2>${esc(title)}</h2>${body}
+          <div class="actions"><button class="btn" data-act="sub-cancel">Mégse</button>
+            <button class="btn primary" data-act="sub-ok">${ok}</button></div></div></div>`;
+      })
+      .join("");
+  }
+
+  _calcEval(expr) {
+    const src = String(expr || "")
+      .replace(/\s/g, "")
+      .replace(/,/g, ".")
+      .replace(/×/g, "*")
+      .replace(/÷/g, "/")
+      .replace(/−/g, "-");
+    if (!src) return 0;
+    const tokens = src.match(/\d+(?:\.\d+)?|\.\d+|[+\-*/]/g);
+    if (!tokens || tokens.join("") !== src) throw new Error("Hibás kifejezés.");
+    let pos = 0;
+    const number = () => {
+      let sign = 1;
+      while (tokens[pos] === "-" || tokens[pos] === "+") {
+        if (tokens[pos] === "-") sign = -sign;
+        pos += 1;
+      }
+      const t = tokens[pos];
+      pos += 1;
+      if (t === undefined || /^[+\-*/]$/.test(t)) throw new Error("Hibás kifejezés.");
+      return sign * parseFloat(t);
+    };
+    const term = () => {
+      let value = number();
+      while (tokens[pos] === "*" || tokens[pos] === "/") {
+        const op = tokens[pos];
+        pos += 1;
+        const right = number();
+        if (op === "/" && right === 0) throw new Error("Nullával nem lehet osztani.");
+        value = op === "*" ? value * right : value / right;
+      }
+      return value;
+    };
+    let value = term();
+    while (pos < tokens.length) {
+      const op = tokens[pos];
+      pos += 1;
+      const right = term();
+      value = op === "+" ? value + right : value - right;
+    }
+    return Math.round(value * 100) / 100;
+  }
+
+  _subOk() {
+    const d = this._dlg;
+    const sub = this._subs[this._subs.length - 1];
+    const below = this._subs[this._subs.length - 2];
+    if (sub.type === "calc") {
+      const text = String(this._calcEval(sub.expr)).replace(".", ",");
+      if (sub.target === "line" && below) below.v.amount = text;
+      else {
+        d.v[sub.target] = text;
+        if (sub.target === "amount" && !d.split && d.lines[0]) d.lines[0].amount = text;
+      }
+      this._subs.pop();
+      this._render();
+      return;
+    }
+    if (sub.type === "line") {
+      if (!num(sub.v.amount)) throw new Error("A tételsor összege nem lehet nulla.");
+      const line = { ...sub.v };
+      if (sub.index === null) d.lines.push(line);
+      else d.lines[sub.index] = line;
+      d.touched = true;
+      this._subs.pop();
+      this._render();
+      return;
+    }
+    // új törzsadat
+    const name = (sub.v.name || "").trim();
+    if (!name) throw new Error("A név kötelező.");
+    const choose = (id) => {
+      if (below && below.type === "line") {
+        if (sub.table === "categories") below.v.category_id = id;
+        if (sub.table === "cost_centers") below.v.cost_center_id = id;
+      } else if (sub.table === "categories") d.lines[0].category_id = id;
+      else if (sub.table === "cost_centers") {
+        if (d.split) d.v.default_cc = id;
+        else d.lines[0].cost_center_id = id;
+      } else if (sub.table === "locations") d.v.location_id = id;
+    };
+    if (sub.table === "partners") {
+      d.v.partner_name = name; // a partner a bizonylat mentésekor jön létre
+      this._subs.pop();
+      this._render();
+      return;
+    }
+    this._run(async () => {
+      const res = await this._api("master_save", {
+        table: sub.table,
+        name,
+        parent_id: sub.table === "categories" ? idOrNull(sub.v.parent_id) : null,
+      });
+      this._boot = await this._api("bootstrap");
+      choose(res.id);
+      this._subs.pop();
+      this._render();
+    });
   }
 
   _updateRemain() {
@@ -1329,11 +1553,12 @@ class HuPenzugyekPanel extends HTMLElement {
     const el = this._content.querySelector("#remain");
     if (!d || !el) return;
     const rest = Math.round((num(d.v.amount) - d.lines.reduce((a, l) => a + num(l.amount), 0)) * 100) / 100;
-    el.textContent = rest === 0 ? "A felosztás egyezik a végösszeggel." : `Még felosztandó: ${this._money(rest, this._accCur(d.v.account_id))}`;
-    el.className = `left ${rest === 0 ? "pos" : "neg"}`;
+    el.textContent = this._money(rest, this._accCur(d.v.account_id));
+    el.className = `fval ${rest === 0 ? "pos" : "neg"}`;
   }
 
   _openTx(mode, src) {
+    this._subs = [];
     const firstAccount = (this._boot.accounts.find((a) => !a.archived) || {}).id || "";
     const s = src || {};
     const v = {
@@ -1371,6 +1596,7 @@ class HuPenzugyekPanel extends HTMLElement {
       v,
       lines,
       touched: lines.length > 1 || Boolean(v.id),
+      split: lines.length > 1,
       onSave: () => this._saveTx(),
       onDelete: v.id
         ? async () => {
@@ -1399,7 +1625,8 @@ class HuPenzugyekPanel extends HTMLElement {
       note: v.note,
       time: d.mode === "sched" ? "" : v.time || "",
       status: v.status || "UR",
-      lines: d.lines.map((l) => ({
+      // Megosztás nélkül egyetlen tételsor a teljes összeggel; megosztva a felvett tételsorok.
+      lines: (d.split ? d.lines : [{ ...(d.lines[0] || {}), amount: v.amount }]).map((l) => ({
         category_id: idOrNull(l.category_id),
         cost_center_id: idOrNull(l.cost_center_id),
         amount: num(l.amount),
@@ -1894,23 +2121,21 @@ class HuPenzugyekPanel extends HTMLElement {
       if (!el.checked && at >= 0) list.splice(at, 1);
       return;
     }
+    if (el.dataset.sf && this._subs && this._subs.length) {
+      this._subs[this._subs.length - 1].v[el.dataset.sf] = value;
+      return;
+    }
+    if (el.dataset.l0 && d && d.type === "tx") {
+      d.lines[0][el.dataset.l0] = value;
+      return;
+    }
     if (el.dataset.f && d) {
       d.v[el.dataset.f] = value;
       if (d.type === "tx") {
-        if (el.dataset.f === "amount" && !d.touched && d.lines.length === 1) {
-          d.lines[0].amount = value;
-          const lineInput = this._content.querySelector('[data-lf="amount"][data-i="0"]');
-          if (lineInput) lineInput.value = value;
-        }
+        if (el.dataset.f === "amount" && !d.split && d.lines[0]) d.lines[0].amount = value;
         this._updateRemain();
         if (isChange && el.dataset.rr) this._render();
       }
-      return;
-    }
-    if (el.dataset.lf && d && d.type === "tx") {
-      d.lines[Number(el.dataset.i)][el.dataset.lf] = value;
-      if (el.dataset.lf === "amount") d.touched = true;
-      this._updateRemain();
       return;
     }
     if (!isChange) return;
@@ -2119,16 +2344,88 @@ class HuPenzugyekPanel extends HTMLElement {
           this._boot[el.dataset.table].find((x) => x.id === id)
         );
         break;
-      case "line-add": {
-        const rest = Math.round((num(d.v.amount) - d.lines.reduce((a, l) => a + num(l.amount), 0)) * 100) / 100;
-        d.lines.push({ category_id: "", cost_center_id: "", amount: rest > 0 ? String(rest) : "", note: "" });
-        d.touched = true;
+      case "fx-sign":
+        d.v.kind = d.v.kind === "income" ? "expense" : "income";
+        this._render();
+        break;
+      case "fx-clear": {
+        const field = el.dataset.field;
+        if (field.startsWith("l0:")) d.lines[0][field.slice(3)] = "";
+        else d.v[field] = "";
         this._render();
         break;
       }
-      case "line-del":
+      case "fx-add":
+        this._subs.push({ type: "add", table: el.dataset.table, v: { name: "", parent_id: "" } });
+        this._render();
+        break;
+      case "fx-split":
+        // Megosztás: az eddigi kategória és költséghely az első tételsor lesz a teljes összeggel.
+        d.split = true;
+        d.touched = true;
+        d.v.default_cc = d.lines[0].cost_center_id || "";
+        d.lines[0].amount = d.v.amount;
+        if (!num(d.lines[0].amount)) d.lines = [];
+        this._render();
+        break;
+      case "fx-unsplit": {
+        const first = d.lines[0] || { category_id: "", cost_center_id: d.v.default_cc || "", note: "" };
+        d.split = false;
+        d.lines = [{ ...first, amount: d.v.amount }];
+        this._render();
+        break;
+      }
+      case "ln-add": {
+        const rest = Math.round((num(d.v.amount) - d.lines.reduce((a, l) => a + num(l.amount), 0)) * 100) / 100;
+        this._subs.push({
+          type: "line",
+          index: null,
+          v: { category_id: "", cost_center_id: d.v.default_cc || "", amount: rest > 0 ? String(rest).replace(".", ",") : "", note: "" },
+        });
+        this._render();
+        break;
+      }
+      case "ln-edit":
+        this._subs.push({ type: "line", index: Number(el.dataset.i), v: { ...d.lines[Number(el.dataset.i)] } });
+        this._render();
+        break;
+      case "ln-del":
         d.lines.splice(Number(el.dataset.i), 1);
         this._render();
+        break;
+      case "calc-open": {
+        const top = this._subs[this._subs.length - 1];
+        const current = el.dataset.target === "line" && top ? top.v.amount : d.v[el.dataset.target];
+        this._subs.push({ type: "calc", target: el.dataset.target, expr: String(current || "").replace(/\s/g, "") });
+        this._render();
+        break;
+      }
+      case "calc-key": {
+        const calc = this._subs[this._subs.length - 1];
+        const key = el.dataset.k;
+        if (key === "C") calc.expr = "";
+        else if (key === "⌫") calc.expr = calc.expr.slice(0, -1);
+        else if (key === "=") {
+          try {
+            calc.expr = String(this._calcEval(calc.expr)).replace(".", ",");
+          } catch (err) {
+            this._toast(err.message);
+          }
+        } else calc.expr += key;
+        const display = this._content.querySelector("#calc-display");
+        if (display) display.textContent = calc.expr || "0";
+        break;
+      }
+      case "sub-cancel":
+        this._subs.pop();
+        this._render();
+        break;
+      case "sub-ok":
+        try {
+          this._subOk();
+        } catch (err) {
+          this._toast(err.message);
+        }
         break;
       case "dlg-close":
         this._dlg = null;
