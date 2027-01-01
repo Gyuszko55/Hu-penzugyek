@@ -1,5 +1,13 @@
 # Változások
 
+## 1.1.0
+
+- **Nyitóképernyő:** a panel csempés kezdőlappal indul (Bizonylatok, Számlák, Kimutatások,
+  Költségvetés, Ütemezések, Vagyon, Törzsadatok), meleg sárgás-barnás színátmenettel, borostyán
+  kerettel, a háttérben lebegő bankjegyekkel; a csempék 70%-ban fedők. Fent a rendelkezésre álló
+  pénz, az Ütemezések csempén az esedékes tételek száma.
+- A felső fülsor megszűnt: a területek a nyitóképernyőről nyílnak, a fejléc ház ikonja visz vissza.
+
 ## 1.0.0
 
 - Az első stabilnak jelölt kiadás. A működés azonos a 0.24.0-val; csak a verziószám és a

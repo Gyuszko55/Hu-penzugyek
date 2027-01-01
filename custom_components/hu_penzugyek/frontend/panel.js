@@ -44,7 +44,7 @@ const PERIOD = {
   custom: "Egyéni",
 };
 const VIEWS = {
-  overview: "Áttekintés",
+  overview: "Számlák",
   tx: "Bizonylatok",
   sched: "Ütemezett",
   budget: "Költségvetés",
@@ -52,7 +52,23 @@ const VIEWS = {
   wealth: "Vagyon",
   master: "Törzsadatok",
 };
-// A fülek ikonjai (a Financisto mintájára csak ikon látszik, a név a fejlécben és súgószövegként).
+// A nyitóképernyő csempéi: nézet, cím, alcím.
+const HOME_TILES = [
+  ["tx", "Bizonylatok", "Bevételek, kiadások, átvezetések"],
+  ["overview", "Számlák", "Bank, készpénz, kártyák"],
+  ["reports", "Kimutatások", "Elemzések, diagramok"],
+  ["budget", "Költségvetés", "Keretek, megtakarítási célok"],
+  ["sched", "Ütemezések", "Esedékes tételek, cash-flow"],
+  ["wealth", "Vagyon", "Eszközök, kötelezettségek"],
+  ["master", "Törzsadatok", "Beállítások, importálás, mentés"],
+];
+// Lebegő bankjegyek a nyitókép hátterében: [bal %, fent %, szélesség px, dőlés fok, késleltetés s, színváltozat].
+const HOME_NOTES = [
+  [-6, 4, 150, -18, 0, 1], [62, 1, 170, 14, 2, 2], [28, 17, 120, 32, 5, 3], [74, 27, 140, -26, 1, 1],
+  [-10, 39, 180, 22, 4, 2], [44, 47, 130, -12, 7, 3], [70, 62, 175, 18, 3, 2], [4, 69, 140, -30, 6, 1],
+  [38, 82, 160, 10, 8, 3], [80, 88, 125, -20, 2, 1],
+];
+// A fejléc ikonjai (a név a fejlécben és súgószövegként).
 const ICONS = {
   overview: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
   tx: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
@@ -150,6 +166,39 @@ const STYLE = `
     background:var(--app-header-background-color, var(--primary-color));
     color:var(--app-header-text-color, #fff); }
   .top h1 { font-size:20px; font-weight:400; margin:0; flex:1; }
+  .top .gohome { margin-left:auto; }
+  .top .gohome svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; display:block; }
+  /* Nyitóképernyő: meleg sárgás-barnás átmenet, borostyán keret, lebegő bankjegyek, fölöttük áttetsző csempék. */
+  .home { --h-ink:#3b2508; --h-sub:#6b4a1c; --h-amber:#ffbf00; --h-tile:255,248,228; position:relative; flex:1 1 auto; min-height:0; overflow:auto;
+    background:linear-gradient(160deg,#fff3cf 0%,#f6d891 38%,#dca552 72%,#a9702c 100%); color:var(--h-ink);
+    padding:calc(12px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) 12px calc(12px + var(--hp-gap, 0px) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
+  :host(.dark) .home { --h-ink:#ffe9b8; --h-sub:#e0bd7c; --h-tile:46,31,12; background:linear-gradient(160deg,#2a1c0c 0%,#4a3012 45%,#6e4516 80%,#8a5a1c 100%); }
+  .notes { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
+  .note { position:absolute; height:auto; opacity:.5; transform:rotate(var(--rot)); animation:hp-float 9s ease-in-out infinite; filter:drop-shadow(0 4px 6px rgba(70,40,0,.25)); }
+  .note .np { stroke-width:1.5; } .note .nl { fill:none; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  .note.n1 .np { fill:#f7e3a1; stroke:#b07a1e; } .note.n1 .nl { stroke:#b07a1e; } .note.n1 .nd { fill:#b07a1e; }
+  .note.n2 .np { fill:#e9c46a; stroke:#8a5a14; } .note.n2 .nl { stroke:#8a5a14; } .note.n2 .nd { fill:#8a5a14; }
+  .note.n3 .np { fill:#d9a05b; stroke:#6e3f10; } .note.n3 .nl { stroke:#6e3f10; } .note.n3 .nd { fill:#6e3f10; }
+  @keyframes hp-float { 0%,100% { transform:translateY(0) rotate(var(--rot)); } 50% { transform:translateY(-14px) rotate(calc(var(--rot) + 4deg)); } }
+  @media (prefers-reduced-motion: reduce) { .note { animation:none; } }
+  .hmenu { position:absolute; left:24px; top:calc(22px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))); z-index:2; color:var(--h-ink); background:none; border:0; font-size:22px; padding:8px; cursor:pointer; }
+  .hframe { position:relative; z-index:1; max-width:640px; margin:0 auto; padding:18px 14px 14px; border:2px solid var(--h-amber); border-radius:22px;
+    background:rgba(var(--h-tile),.28); box-shadow:0 6px 24px rgba(80,45,0,.22); text-align:center; }
+  .hlogo { width:46px; height:46px; fill:none; stroke:#b8770a; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  :host(.dark) .hlogo { stroke:var(--h-amber); }
+  .hframe h1 { margin:2px 0 0; font-size:30px; font-weight:700; letter-spacing:.2px; }
+  .hsub { color:var(--h-sub); font-size:15px; margin:2px 0 10px; }
+  .hpill { display:inline-block; border:1px solid var(--h-amber); border-radius:999px; padding:6px 14px; margin:0 0 14px; font:inherit; font-size:14px; color:var(--h-ink);
+    background:rgba(var(--h-tile),.7); cursor:pointer; }
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:10px; text-align:left; }
+  .tile { position:relative; display:flex; flex-direction:column; gap:2px; min-height:104px; padding:12px; border:1.5px solid var(--h-amber); border-radius:16px; font:inherit; color:var(--h-ink);
+    background:rgba(var(--h-tile),.7); cursor:pointer; text-align:left; }
+  .tile:last-child:nth-child(odd) { grid-column:1 / -1; min-height:0; }
+  .tile:active { background:rgba(var(--h-tile),.9); }
+  .tile svg { width:28px; height:28px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; margin-bottom:6px; }
+  .tile .tt { font-size:18px; font-weight:700; } .tile .ts { font-size:13px; color:var(--h-sub); line-height:1.25; }
+  .hbadge { position:absolute; right:10px; top:10px; min-width:22px; height:22px; padding:0 6px; border-radius:11px; background:#c62828; color:#fff; font-size:13px; font-weight:700; line-height:22px; text-align:center; }
+  .hfoot { margin-top:12px; font-size:12px; color:var(--h-sub); }
   nav { display:flex; overflow-x:auto; background:var(--card-background-color);
     border-bottom:1px solid var(--divider-color); position:sticky; top:52px; z-index:2; }
   nav button { flex:1 1 0; padding:10px 0 8px; border:0; background:none; color:var(--secondary-text-color);
@@ -333,7 +382,7 @@ class HuPenzugyekPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._view = "overview";
+    this._view = "home";
     this._boot = null;
     this._data = {};
     this._dlg = null;
@@ -428,6 +477,10 @@ class HuPenzugyekPanel extends HTMLElement {
 
   async _loadView() {
     const d = {};
+    if (this._view === "home") {
+      this._data = d;
+      return;
+    }
     if (this._view === "overview") {
       if (this._accOpen) {
         // Megnyitott számla a Számlák fülön: a bizonylatai, grafikon nézetben a napi egyenlegek.
@@ -625,6 +678,36 @@ class HuPenzugyekPanel extends HTMLElement {
 
   // ---------------------------------------------------------- megjelenítés
 
+  // Nyitóképernyő: a területek csempéi lebegő bankjegyek előtt; innen nyílik minden nézet.
+  _viewHome() {
+    const note = ([x, y, w, rot, delay, tone]) =>
+      `<svg class="note n${tone}" style="left:${x}%;top:${y}%;width:${w}px;--rot:${rot}deg;animation-delay:-${delay}s" viewBox="0 0 120 60" aria-hidden="true">
+        <rect x="1.5" y="1.5" width="117" height="57" rx="6" class="np"/><rect x="8" y="8" width="104" height="44" rx="3" class="nl"/>
+        <circle cx="60" cy="30" r="13" class="nl"/><path d="M55 36V24h9M55 30h7" class="nl"/><circle cx="20" cy="30" r="4" class="nd"/><circle cx="100" cy="30" r="4" class="nd"/></svg>`;
+    const s = this._boot && this._boot.summary;
+    let total = "";
+    if (s) {
+      const known = s.total_all !== null && s.total_all !== undefined;
+      total = `<button type="button" class="hpill" data-act="tx-total" title="Rendelkezésre álló pénz összesen – koppints a pénznemenkénti bontáshoz">Rendelkezésre áll: <b>${this._money(known ? s.total_all : s.total, s.currency)}${known ? "" : " + deviza"}</b></button>`;
+    }
+    const due = s && s.due_count ? `<span class="hbadge" title="Esedékes tétel">${s.due_count}</span>` : "";
+    const tiles = HOME_TILES.map(
+      ([view, title, sub]) =>
+        `<button type="button" class="tile" data-act="nav" data-view="${view}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[view]}</svg>${view === "sched" ? due : ""}
+          <span class="tt">${title}</span><span class="ts">${sub}</span></button>`
+    ).join("");
+    return `<div class="home"><div class="notes" aria-hidden="true">${HOME_NOTES.map(note).join("")}</div>
+      <button class="icon hmenu" data-act="menu" title="Menü" aria-label="Menü">☰</button>
+      <div class="hframe">
+        <svg class="hlogo" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h11v3"/><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M21 12h-4a1.5 1.5 0 0 0 0 3h4"/></svg>
+        <h1>Pénzügyek</h1>
+        <div class="hsub">Háztartási pénzügyi nyilvántartás</div>
+        ${total}
+        <div class="tiles">${tiles}</div>
+        <div class="hfoot">Home Assistant-integráció</div>
+      </div></div>`;
+  }
+
   _render() {
     const dlgEl = this._content.querySelector(".overlay");
     const dlgScroll = dlgEl ? dlgEl.scrollTop : 0;
@@ -633,12 +716,11 @@ class HuPenzugyekPanel extends HTMLElement {
     const scrollKey = `${this._view}:${this._accOpen || ""}`;
     const scrollTop = scrollEl && this._scrollKey === scrollKey ? scrollEl.scrollTop : 0;
     this._scrollKey = scrollKey;
-    const tabs = Object.entries(VIEWS)
-      .map(
-        ([key, label]) =>
-          `<button class="${key === this._view ? "on" : ""}" data-act="nav" data-view="${key}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[key]}</svg></button>`
-      )
-      .join("");
+    if (this._view === "home") {
+      this._bar = "";
+      this._content.innerHTML = `${this._viewHome()}${this._dlg ? this._renderDialog() : ""}${this._renderSubs()}`;
+      return;
+    }
     let body = `<div class="card"><div class="empty">Betöltés…</div></div>`;
     this._bar = "";
     if (this._boot) {
@@ -656,8 +738,8 @@ class HuPenzugyekPanel extends HTMLElement {
       <div class="top">
         <button class="icon" data-act="menu" title="Menü">☰</button>
         <h1>${VIEWS[this._view]}</h1>
+        <button class="icon gohome" data-act="nav" data-view="home" title="Vissza a nyitóképernyőre" aria-label="Vissza a nyitóképernyőre"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg></button>
       </div>
-      <nav>${tabs}</nav>
       <div class="page"><main>${body}</main></div>${this._bar}
       ${this._dlg ? this._renderDialog() : ""}${this._renderSubs()}`;
     const newDlg = this._content.querySelector(".overlay");
