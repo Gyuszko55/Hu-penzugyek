@@ -1358,9 +1358,10 @@ class HuPenzugyekPanel extends HTMLElement {
     if (!transfer && !sched) {
       rows.push(
         frow(
-          "Pénznem (amiben fizettél)",
-          `<select data-f="orig_currency" data-rr="1">${this._currencies(cur)
-            .map((c) => `<option value="${esc(c)}" ${c === (v.orig_currency || cur) ? "selected" : ""}>${esc(c)}</option>`)
+          "Pénznem",
+          `<select data-f="orig_currency" data-rr="1"><option value="" ${fxOn ? "" : "selected"}>A számláéval megegyező</option>${this._currencies(cur)
+            .filter((c) => c !== cur)
+            .map((c) => `<option value="${esc(c)}" ${fxOn && c === v.orig_currency ? "selected" : ""}>${esc(c)}</option>`)
             .join("")}</select>`
         )
       );
