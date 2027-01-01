@@ -521,10 +521,10 @@ class HuPenzugyekPanel extends HTMLElement {
           ${s.due
             .map(
               (d) => `<div class="row">
-                <div class="grow"><div class="t">${esc(d.name)} ${this._dueBadge(d.next_due)}</div>
-                  <div class="s">${esc(d.next_due)} · ${esc(d.account_name)} · ${this._money(d.amount, d.currency)}</div></div>
-                <button class="btn primary" data-act="sch-confirm" data-id="${d.id}">Kifizetve</button>
-                <button class="btn" data-act="sch-skip" data-id="${d.id}">Kihagyás</button></div>`
+                <div class="grow click" data-act="sch-open" data-id="${d.id}" style="cursor:pointer"><div class="t">${esc(d.name)}</div>
+                  <div class="s">${this._occStatus({ date: d.occurrence, due: d.next_due, moved: d.moved })}</div>
+                  <div class="s t">${esc(d.account_name)} · ${this._money(d.amount, d.currency)}</div></div>
+                <button class="btn primary" data-act="sch-confirm" data-id="${d.id}" data-occ="${d.occurrence}">Megerősítés</button></div>`
             )
             .join("")}</div>`
       : "";
@@ -583,7 +583,7 @@ class HuPenzugyekPanel extends HTMLElement {
         return `<div class="row click" data-act="b-edit" data-id="${b.id}"><div class="grow">
           <div style="display:flex;gap:10px"><div class="grow t">${esc(b.name)}</div><div class="amt">${M(b.amount)}</div></div>
           <div style="display:flex;gap:10px"><div class="grow s t">${esc(b.categories.map((c) => c.split(" › ").pop()).join(", ") + scope)}</div>
-            <div class="amt" style="font-size:13.5px"><span class="neg">−${M(b.spent)}</span> | <span class="${b.remaining < 0 ? "neg" : "pos"}">${M(b.remaining)}</span></div></div>
+            <div class="amt" style="font-size:13.5px"><span class="neg">${b.spent ? "−" : ""}${M(b.spent)}</span> | <span class="${b.remaining < 0 ? "neg" : "pos"}">${M(b.remaining)}</span></div></div>
           <div class="bbar"><i class="${b.status}-bg" style="width:${pct}%"></i></div>
           <div class="s">${note}</div></div></div>`;
       })
@@ -592,7 +592,7 @@ class HuPenzugyekPanel extends HTMLElement {
     const remaining = list.reduce((a, b) => a + b.remaining, 0);
     const total = list.length
       ? `<div class="sect"><span class="grow">Összesen (elköltött | maradék)</span>
-          <span class="amt neg">−${M(spent)}</span><span>|</span><span class="amt ${remaining < 0 ? "neg" : "pos"}">${M(remaining)}</span></div>`
+          <span class="amt neg">${spent ? "−" : ""}${M(spent)}</span><span>|</span><span class="amt ${remaining < 0 ? "neg" : "pos"}">${M(remaining)}</span></div>`
       : "";
     return `<div class="card"><h2><span class="grow">Költségvetés</span>
       <button class="btn" data-act="b-new">+ Új keret</button></h2>
@@ -717,14 +717,18 @@ class HuPenzugyekPanel extends HTMLElement {
     const fc = this._data.forecast;
     const rows = list
       .map((s) => {
-        const buttons = s.active
-          ? `<button class="btn ${s.next_due <= this._boot.summary.today ? "primary" : ""}" data-act="sch-confirm" data-id="${s.id}">Kifizetve</button>
-             <button class="btn" data-act="sch-skip" data-id="${s.id}">Kihagyás</button>`
-          : `<span class="badge">lezárt</span>`;
+        const first = s.pending[0];
+        const buttons = !s.active
+          ? `<span class="badge">lezárt</span>`
+          : first
+            ? `<button class="btn ${first.due <= this._boot.summary.today ? "primary" : ""}" data-act="sch-confirm" data-id="${s.id}" data-occ="${first.date}">Megerősítés</button>`
+            : "";
+        const late = s.overdue > 1 ? ` <span class="badge late">${s.overdue} lejárt</span>` : "";
         return `<div class="row ${s.active ? "" : "dim"}">
-          <div class="grow click" data-act="sch-edit" data-id="${s.id}" style="cursor:pointer">
-            <div class="t">${esc(s.name)} ${s.active ? this._dueBadge(s.next_due) : ""}</div>
-            <div class="s">${esc(s.next_due)} · ${this._freqLabel(s)} · ${esc(s.account_name)} · ${KIND[s.kind]} ${this._money(s.amount, s.currency)}</div>
+          <div class="grow click" data-act="sch-open" data-id="${s.id}" style="cursor:pointer">
+            <div class="t">${esc(s.name)}${late}</div>
+            <div class="s">${first ? this._occStatus(first) : esc(s.next_due)}</div>
+            <div class="s t">${this._freqLabel(s)} · ${esc(s.account_name)} · ${KIND[s.kind]} ${this._money(s.amount, s.currency)}</div>
           </div>${buttons}</div>`;
       })
       .join("");
@@ -739,7 +743,7 @@ class HuPenzugyekPanel extends HTMLElement {
       const items = fc.items
         .map(
           (i) => `<div class="row"><div class="grow"><div class="t">${esc(i.name)}</div>
-            <div class="s">${esc(i.date)} · ${esc(i.account_name)}</div></div>
+            <div class="s">${esc(i.date)} · ${esc(i.account_name)}${i.moved ? ` · halasztva (eredetileg ${esc(i.occurrence)})` : ""}</div></div>
             <div class="amt ${i.kind === "income" ? "pos" : i.kind === "expense" ? "neg" : ""}">${this._money(i.amount, i.currency)}</div></div>`
         )
         .join("");
@@ -1143,6 +1147,7 @@ class HuPenzugyekPanel extends HTMLElement {
 
   _renderDialog() {
     const d = this._dlg;
+    if (d.type === "sched") return this._dialogSched(d);
     if (d.type === "entries") {
       return `<div class="overlay"><div class="dlg"><h2>${esc(d.title)}</h2>${this._dialogEntries(d)}
         <div class="actions"><button class="btn primary" data-act="dlg-close">Bezár</button></div></div></div>`;
@@ -1347,12 +1352,68 @@ class HuPenzugyekPanel extends HTMLElement {
     }
   }
 
-  _openConfirmSchedule(s) {
+  // Egy alkalom állapota: mikor esedékes, mennyit késik, el lett-e halasztva.
+  _occStatus(occ) {
+    const diff = Math.round((Date.parse(occ.due) - Date.parse(this._boot.summary.today)) / 864e5);
+    const text = diff < 0 ? `⚠ ${-diff} nap késésben` : diff === 0 ? "ma esedékes" : `${diff} nap múlva esedékes`;
+    const moved = occ.moved ? ` · halasztva (eredetileg ${esc(occ.date)})` : "";
+    return `${esc(occ.due)} · <span class="${diff < 0 ? "neg" : "c-cc"}">${text}</span>${moved}`;
+  }
+
+  async _openSched(id) {
+    const list = await this._api("schedule_list");
+    const s = list.find((x) => x.id === id);
+    if (!s) return;
+    this._dlg = { type: "sched", s };
+    this._render();
+  }
+
+  _dialogSched(d) {
+    const s = d.s;
+    const cats = [...new Set(s.lines.map((l) => (this._boot.categories.find((c) => c.id === l.category_id) || {}).name).filter(Boolean))];
+    const info = [this._freqLabel(s), s.account_name + (s.to_account_name ? ` » ${s.to_account_name}` : ""), s.partner_name, cats.join(", ")]
+      .filter(Boolean)
+      .join(" · ");
+    const rows = s.pending
+      .map(
+        (o) => `<div class="row"><div class="grow">
+          <div>${this._occStatus(o)}</div>
+          <div class="actions" style="justify-content:flex-start;margin-top:6px">
+            <button class="btn primary" data-act="occ-confirm" data-id="${s.id}" data-occ="${o.date}">Megerősítés</button>
+            <button class="btn" data-act="occ-postpone" data-id="${s.id}" data-occ="${o.date}" data-due="${o.due}">Halasztás</button>
+            <button class="btn" data-act="occ-skip" data-id="${s.id}" data-occ="${o.date}">Kihagyás</button>
+          </div></div></div>`
+      )
+      .join("");
+    const body = !s.active
+      ? `<div class="empty">Lezárt ütemezés: nincs több fizetés. A Szerkesztésben újra aktívvá tehető.</div>`
+      : rows || `<div class="empty">Nincs függő alkalom.</div>`;
+    return `<div class="overlay"><div class="dlg"><h2>${esc(s.name)}</h2>
+      <div style="display:flex;gap:10px"><div class="grow s">${esc(info)}</div>
+        <div class="amt ${s.kind === "income" ? "pos" : s.kind === "expense" ? "neg" : ""}">${s.kind === "expense" ? "−" : s.kind === "income" ? "+" : ""}${this._money(s.amount, s.currency)}</div></div>
+      <div class="sect">Fizetési áttekintés</div>
+      ${body}
+      <div class="actions">
+        ${s.active ? `<button class="btn left" data-act="sch-close" data-id="${s.id}">Lezárás</button>` : ""}
+        <button class="btn" data-act="sch-edit" data-id="${s.id}">Szerkesztés</button>
+        <button class="btn primary" data-act="dlg-close">Bezár</button>
+      </div></div></div>`;
+  }
+
+  // Megerősítés, halasztás, kihagyás után a részletező ablakba térünk vissza, ha onnan indult.
+  _returnToSched(id) {
+    this._afterSave = this._dlg && this._dlg.type === "sched" ? () => this._openSched(id) : null;
+  }
+
+  _openConfirmSchedule(s, occurrence) {
+    this._returnToSched(s.id);
     this._dlg = {
       type: "simple",
-      title: `Kifizetve: ${s.name}`,
-      text: "A megerősítéssel a tétel valódi bizonylatként bekerül a könyvelésbe.",
-      saveLabel: "Kifizetve",
+      title: `Megerősítés: ${s.name}`,
+      text:
+        (occurrence ? `Esedékesség: ${occurrence}\n` : "") +
+        "A megerősítéssel a tétel valódi bizonylatként bekerül a könyvelésbe.",
+      saveLabel: "Megerősítés",
       v: { date: today(), amount: String(s.amount), account_id: s.account_id },
       fields: [
         { key: "date", label: "Fizetés napja", type: "date" },
@@ -1373,6 +1434,7 @@ class HuPenzugyekPanel extends HTMLElement {
           date: v.date,
           amount: num(v.amount),
           account_id: idOrNull(v.account_id),
+          occurrence: occurrence || null,
         });
       },
     };
@@ -1636,26 +1698,69 @@ class HuPenzugyekPanel extends HTMLElement {
         this._openTx("sched");
         break;
       case "sch-edit": {
-        const s = (this._data.sched || []).find((x) => x.id === id);
+        const s =
+          (d && d.type === "sched" && d.s.id === id ? d.s : null) ||
+          (this._data.sched || []).find((x) => x.id === id);
+        this._afterSave = null;
         if (s) this._openTx("sched", s);
         break;
       }
-      case "sch-confirm": {
+      case "sch-open":
+        this._run(() => this._openSched(id));
+        break;
+      case "sch-confirm":
+      case "occ-confirm": {
         const s =
+          (d && d.type === "sched" && d.s.id === id ? d.s : null) ||
           (this._data.sched || []).find((x) => x.id === id) ||
           this._boot.summary.due.find((x) => x.id === id);
-        if (s) this._openConfirmSchedule(s);
+        if (s) this._openConfirmSchedule(s, el.dataset.occ);
         break;
       }
-      case "sch-skip":
+      case "occ-skip": {
+        const occurrence = el.dataset.occ;
+        this._returnToSched(id);
         this._dlg = {
           type: "simple",
           title: "Kihagyod ezt az alkalmat?",
-          text: "Nem jön létre bizonylat, az ütemezés a következő esedékességre lép.",
+          text: `Esedékesség: ${occurrence}\nNem jön létre bizonylat, a sorozat többi alkalma változatlan.`,
           saveLabel: "Kihagyás",
           v: {},
           onSave: async () => {
-            await this._api("schedule_skip", { id });
+            await this._api("schedule_skip", { id, occurrence });
+          },
+        };
+        this._render();
+        break;
+      }
+      case "occ-postpone": {
+        const occurrence = el.dataset.occ;
+        this._returnToSched(id);
+        this._dlg = {
+          type: "simple",
+          title: "Halasztás",
+          text: `Eredeti esedékesség: ${occurrence}\nCsak ez az alkalom kerül új napra, a sorozat többi része változatlan.`,
+          saveLabel: "Halasztás",
+          v: { new_date: el.dataset.due > today() ? el.dataset.due : today() },
+          fields: [{ key: "new_date", label: "Új esedékesség", type: "date" }],
+          onSave: async (v) => {
+            await this._api("schedule_postpone", { id, occurrence, new_date: v.new_date });
+          },
+        };
+        this._render();
+        break;
+      }
+      case "sch-close":
+        this._afterSave = null;
+        this._dlg = {
+          type: "simple",
+          title: "Lezárod az ütemezést?",
+          text: "Nincs több fizetés: a függő alkalmak eltűnnek, a tétel lezártként megmarad. A már megerősített bizonylatok megmaradnak.",
+          saveLabel: "Lezárás",
+          danger: true,
+          v: {},
+          onSave: async () => {
+            await this._api("schedule_close", { id });
           },
         };
         this._render();
@@ -1740,7 +1845,14 @@ class HuPenzugyekPanel extends HTMLElement {
         break;
       case "dlg-close":
         this._dlg = null;
-        this._render();
+        if (this._afterSave) {
+          // Megszakított megerősítés vagy halasztás: vissza a részletező ablakba.
+          const back = this._afterSave;
+          this._afterSave = null;
+          this._run(back);
+        } else {
+          this._render();
+        }
         break;
       case "dlg-del":
         this._dlg = {
@@ -1759,6 +1871,11 @@ class HuPenzugyekPanel extends HTMLElement {
           await d.onSave(d.v);
           this._dlg = null;
           await this._load();
+          if (this._afterSave) {
+            const back = this._afterSave;
+            this._afterSave = null;
+            await back();
+          }
           if (this._importError) {
             const message = this._importError;
             this._importError = null;

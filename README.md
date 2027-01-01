@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.5.2 (kísérleti változat)
+Verzió: 0.6.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -28,8 +28,15 @@ Verzió: 0.5.2 (kísérleti változat)
    Minden tételnek saját kategóriája és költséghelye lehet. Mentés csak akkor lehetséges,
    ha a tételek összege megegyezik a végösszeggel.
 3. **Ütemezett** fül: az ismétlődő tételek itt élnek. Az ütemezett tétel **nem számít bele
-   az egyenlegbe és a kimutatásokba**, amíg a „Kifizetve” gombbal meg nem erősíted.
-   Megerősítéskor a nap, az összeg és a számla módosítható.
+   az egyenlegbe és a kimutatásokba**, amíg meg nem erősíted. A tételre koppintva megnyílik a
+   **fizetési áttekintés**: minden lejárt alkalom külön sorban látszik (hány napja késik), és
+   mellette a következő esedékes. Alkalmanként választható:
+   - **Megerősítés**: bizonylat készül belőle; a nap, az összeg és a számla módosítható.
+     Az alkalmak tetszőleges sorrendben megerősíthetők.
+   - **Halasztás**: csak ez az alkalom új napot kap, a sorozat többi része változatlan.
+   - **Kihagyás**: nem készül bizonylat.
+
+   A **Lezárás** az egész ütemezést zárja le: nincs több fizetés, a tétel lezártként megmarad.
 4. **Kimutatások** fül, **Jelentés** nézet: cash flow tábla (darabszám, napi és bizonylatonkénti
    átlag, összesen, pénzforgalom), alatta a bevételek és kiadások lenyitható kategóriafán, az előző
    időszakhoz mért változással. Az összegre koppintva megjelennek a mögötte lévő bizonylatok.
@@ -120,7 +127,7 @@ Az integráció „Beállítás” gombja alatt:
 Minden adat a `config/hu_penzugyek.db` SQLite fájlban van, így a Home Assistant
 mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
-## Ismert korlátok (0.5.2)
+## Ismert korlátok (0.6.0)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

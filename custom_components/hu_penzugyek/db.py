@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 KINDS = ("expense", "income", "transfer")
 FREQS = ("once", "daily", "weekly", "monthly", "yearly")
@@ -59,6 +59,8 @@ WRITE_METHODS = {
     "rate_delete",
     "budget_save",
     "budget_delete",
+    "schedule_postpone",
+    "schedule_close",
 }
 API_METHODS = READ_METHODS | WRITE_METHODS
 
@@ -151,6 +153,13 @@ CREATE TABLE IF NOT EXISTS budget_categories (
     budget_id INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
     category_id INTEGER NOT NULL REFERENCES categories(id),
     PRIMARY KEY (budget_id, category_id)
+);
+CREATE TABLE IF NOT EXISTS schedule_occ (
+    schedule_id INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    status TEXT NOT NULL,
+    moved_to TEXT,
+    PRIMARY KEY (schedule_id, date)
 );
 CREATE TABLE IF NOT EXISTS budget_cost_centers (
     budget_id INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
@@ -914,10 +923,113 @@ class Database:
             LEFT JOIN accounts ta ON ta.id = s.to_account_id
             LEFT JOIN partners p ON p.id = s.partner_id
             {"WHERE s.active = 1" if active_only else ""}
-            ORDER BY s.active DESC, s.next_due, s.name COLLATE NOCASE
             """
         )
-        return [self._schedule_row(r) for r in rows]
+        today = self._today()
+        horizon = today + timedelta(days=3660)
+        exceptions = self._occ_exceptions()
+        out = []
+        for r in rows:
+            item = self._schedule_row(r)
+            pending: list[dict[str, Any]] = []
+            if item["active"]:
+                every = self._pending(r, horizon, exceptions.get(r["id"], {}))
+                pending = [o for o in every if o["due"] <= today.isoformat()]
+                future = [o for o in every if o["due"] > today.isoformat()]
+                # A jövőből a következő alkalom és minden elhalasztott látszik.
+                pending += [o for i, o in enumerate(future) if i == 0 or o["moved"]]
+            # Függő alkalmak: minden lejárt (még meg nem erősített) és a következő esedékes.
+            item["pending"] = pending
+            item["due"] = pending[0]["due"] if pending else None
+            item["overdue"] = sum(1 for o in pending if o["due"] < today.isoformat())
+            out.append(item)
+        out.sort(key=lambda s: (not s["active"], s["due"] or "9999", _sort_key(s["name"])))
+        return out
+
+    # Az ütemezés alkalmai: a `next_due` a legrégebbi függő alkalomra mutat, a
+    # `schedule_occ` tábla pedig az ettől eltérő sorrendben lezárt (done) vagy
+    # elhalasztott (moved) alkalmakat tartja nyilván.
+    def _occ_exceptions(self) -> dict[int, dict[str, tuple[str, str | None]]]:
+        out: dict[int, dict[str, tuple[str, str | None]]] = {}
+        for r in self._q("SELECT * FROM schedule_occ"):
+            out.setdefault(r["schedule_id"], {})[r["date"]] = (r["status"], r["moved_to"])
+        return out
+
+    def _pending(
+        self, sch: Any, until: date, exc: dict[str, tuple[str, str | None]] | None = None
+    ) -> list[dict[str, Any]]:
+        """Függő alkalmak `until` napig: eredeti nap, tényleges esedékesség, halasztott-e."""
+        if exc is None:
+            exc = self._occ_exceptions().get(sch["id"], {})
+        last_exception = max(exc) if exc else ""
+        limit = until.isoformat()
+        out = []
+        cur: date | None = date.fromisoformat(sch["next_due"])
+        count = 0
+        while cur is not None and count < 1000:
+            iso = cur.isoformat()
+            if sch["end_date"] and iso > sch["end_date"]:
+                break
+            if iso > limit and iso > last_exception:
+                break
+            status, moved_to = exc.get(iso, (None, None))
+            if status == "moved":
+                if moved_to <= limit:
+                    out.append({"date": iso, "due": moved_to, "moved": True})
+            elif status != "done" and iso <= limit:
+                out.append({"date": iso, "due": iso, "moved": False})
+            cur = _next_date(sch["freq"], sch["interval_n"], sch["anchor_day"], cur)
+            count += 1
+        out.sort(key=lambda o: (o["due"], o["date"]))
+        return out
+
+    def _occ_resolve(self, row: sqlite3.Row, occurrence: str | None) -> str:
+        """A kért alkalom eredeti napja; ha nincs megadva, a legkorábbi függő alkalom."""
+        exc = self._occ_exceptions().get(row["id"], {})
+        if not occurrence:
+            pending = self._pending(row, self._today() + timedelta(days=3660), exc)
+            if not pending:
+                raise ValidationError("Ennek az ütemezésnek nincs függő alkalma.")
+            return pending[0]["date"]
+        target = _parse_date(occurrence, "alkalom").isoformat()
+        cur: date | None = date.fromisoformat(row["next_due"])
+        count = 0
+        while cur is not None and count < 1000 and cur.isoformat() <= target:
+            if cur.isoformat() == target:
+                if row["end_date"] and target > row["end_date"]:
+                    break
+                if exc.get(target, (None, None))[0] == "done":
+                    raise ValidationError("Ez az alkalom már le van zárva.")
+                return target
+            cur = _next_date(row["freq"], row["interval_n"], row["anchor_day"], cur)
+            count += 1
+        raise ValidationError("Ez a nap nem szerepel az ütemezés alkalmai között.")
+
+    def _occ_mark(self, schedule_id: int, day: str, status: str, moved_to: str | None = None) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO schedule_occ (schedule_id, date, status, moved_to)"
+            " VALUES (?,?,?,?)",
+            (schedule_id, day, status, moved_to),
+        )
+
+    def _schedule_settle(self, schedule_id: int) -> None:
+        """A mutatót a legrégebbi függő alkalomra lépteti; ha elfogytak, lezárja."""
+        row = self._schedule_raw(schedule_id)
+        exc = self._occ_exceptions().get(schedule_id, {})
+        cur = date.fromisoformat(row["next_due"])
+        while exc.get(cur.isoformat(), (None, None))[0] == "done":
+            self._conn.execute(
+                "DELETE FROM schedule_occ WHERE schedule_id=? AND date=?",
+                (schedule_id, cur.isoformat()),
+            )
+            nxt = _next_date(row["freq"], row["interval_n"], row["anchor_day"], cur)
+            if nxt is None or (row["end_date"] and nxt.isoformat() > row["end_date"]):
+                self._conn.execute("UPDATE schedules SET active=0 WHERE id=?", (schedule_id,))
+                return
+            cur = nxt
+        self._conn.execute(
+            "UPDATE schedules SET next_due=? WHERE id=?", (cur.isoformat(), schedule_id)
+        )
 
     def _schedule_insert(
         self,
@@ -980,6 +1092,14 @@ class Database:
         end_date = schedule.get("end_date") or None
         if end_date:
             end_date = _parse_date(end_date, "záró dátum").isoformat()
+        sid = _opt_int(schedule.get("id"))
+        if sid:
+            old = self._schedule_raw(sid)
+            if (old["next_due"], old["freq"], old["interval_n"]) != (
+                next_due.isoformat(), freq, interval_n
+            ):
+                # Megváltozott a sorozat: a korábbi halasztások és lezárások érvényüket vesztik.
+                self._conn.execute("DELETE FROM schedule_occ WHERE schedule_id=?", (sid,))
         sid = self._schedule_insert(
             name,
             head,
@@ -989,11 +1109,12 @@ class Database:
             next_due,
             end_date,
             bool(schedule.get("active", True)),
-            sid=_opt_int(schedule.get("id")),
+            sid=sid,
         )
         return {"id": sid}
 
     def _schedule_delete(self, id: int) -> dict[str, Any]:
+        self._conn.execute("DELETE FROM schedule_occ WHERE schedule_id=?", (int(id),))
         self._conn.execute("DELETE FROM schedules WHERE id=?", (int(id),))
         return {"ok": True}
 
@@ -1003,17 +1124,6 @@ class Database:
             raise ValidationError("Az ütemezés nem található.")
         return row
 
-    def _schedule_advance(self, row: sqlite3.Row) -> None:
-        """A következő esedékességre léptet; az utolsó után inaktívvá teszi."""
-        cur = date.fromisoformat(row["next_due"])
-        nxt = _next_date(row["freq"], row["interval_n"], row["anchor_day"], cur)
-        if nxt is None or (row["end_date"] and nxt.isoformat() > row["end_date"]):
-            self._conn.execute("UPDATE schedules SET active=0 WHERE id=?", (row["id"],))
-        else:
-            self._conn.execute(
-                "UPDATE schedules SET next_due=? WHERE id=?", (nxt.isoformat(), row["id"])
-            )
-
     def _schedule_confirm(
         self,
         id: int,
@@ -1021,6 +1131,7 @@ class Database:
         amount: Any = None,
         account_id: Any = None,
         note: str | None = None,
+        occurrence: str | None = None,
     ) -> dict[str, Any]:
         """Az esedékes tétel kifizetésének megerősítése.
 
@@ -1030,6 +1141,7 @@ class Database:
         row = self._schedule_raw(id)
         if not row["active"]:
             raise ValidationError("Ez az ütemezés már nem aktív.")
+        occ = self._occ_resolve(row, occurrence)
         lines = json.loads(row["lines"])
         new_amount = row["amount"] if amount in (None, "") else _to_minor(amount)
         if new_amount <= 0:
@@ -1056,14 +1168,32 @@ class Database:
             raise ValidationError("A forrás- és a célszámla nem lehet azonos.")
         paid_on = _parse_date(date) if date else self._today()
         tx_id = self._tx_write(head, lines, paid_on, schedule_id=row["id"])
-        self._schedule_advance(row)
+        self._occ_mark(row["id"], occ, "done")
+        self._schedule_settle(row["id"])
         return {"id": tx_id}
 
-    def _schedule_skip(self, id: int) -> dict[str, Any]:
+    def _schedule_skip(self, id: int, occurrence: str | None = None) -> dict[str, Any]:
+        """Egy alkalom kihagyása: nem jön létre bizonylat."""
         row = self._schedule_raw(id)
         if not row["active"]:
             raise ValidationError("Ez az ütemezés már nem aktív.")
-        self._schedule_advance(row)
+        self._occ_mark(row["id"], self._occ_resolve(row, occurrence), "done")
+        self._schedule_settle(row["id"])
+        return {"ok": True}
+
+    def _schedule_postpone(self, id: int, new_date: str, occurrence: str | None = None) -> dict[str, Any]:
+        """Egy alkalom elhalasztása másik napra; a sorozat többi alkalma változatlan."""
+        row = self._schedule_raw(id)
+        if not row["active"]:
+            raise ValidationError("Ez az ütemezés már nem aktív.")
+        occ = self._occ_resolve(row, occurrence)
+        self._occ_mark(row["id"], occ, "moved", _parse_date(new_date, "új nap").isoformat())
+        return {"ok": True}
+
+    def _schedule_close(self, id: int) -> dict[str, Any]:
+        """Az ütemezés lezárása: nincs több fizetés, a tétel megmarad lezártként."""
+        row = self._schedule_raw(id)
+        self._conn.execute("UPDATE schedules SET active=0 WHERE id=?", (row["id"],))
         return {"ok": True}
 
     def _forecast(self, until: str) -> dict[str, Any]:
@@ -1071,18 +1201,16 @@ class Database:
         limit = _parse_date(until)
         items: list[dict[str, Any]] = []
         delta: dict[int, int] = {}
+        exceptions = self._occ_exceptions()
         for sch in self._schedule_list(active_only=True):
-            cur = date.fromisoformat(sch["next_due"])
-            anchor = sch["anchor_day"]
-            count = 0
-            while cur is not None and cur <= limit and count < 500:
-                if sch["end_date"] and cur.isoformat() > sch["end_date"]:
-                    break
+            for occ in self._pending(sch, limit, exceptions.get(sch["id"], {})):
                 items.append(
                     {
                         "schedule_id": sch["id"],
                         "name": sch["name"],
-                        "date": cur.isoformat(),
+                        "date": occ["due"],
+                        "occurrence": occ["date"],
+                        "moved": occ["moved"],
                         "kind": sch["kind"],
                         "amount": sch["amount"],
                         "currency": sch["currency"],
@@ -1097,8 +1225,6 @@ class Database:
                 if sch["kind"] == "transfer":
                     to_id = sch["to_account_id"]
                     delta[to_id] = delta.get(to_id, 0) + minor
-                cur = _next_date(sch["freq"], sch["interval_n"], anchor, cur)
-                count += 1
         items.sort(key=lambda i: (i["date"], i["name"]))
         accounts = [
             {
@@ -1535,17 +1661,11 @@ class Database:
                 rate = 1.0 if sch["currency"] == self._currency else latest.get(sch["currency"])
                 if rate is None:
                     continue
-                cur: date | None = date.fromisoformat(sch["next_due"])
-                count = 0
-                while cur is not None and cur <= last and count < 100:
-                    if sch["end_date"] and cur.isoformat() > sch["end_date"]:
-                        break
+                for _occ in self._pending(sch, last):
                     for ln in json.loads(sch["lines"]):
                         planned_lines.append(
                             (ln.get("category_id"), ln.get("cost_center_id"), ln["amount"] * rate)
                         )
-                    cur = _next_date(sch["freq"], sch["interval_n"], sch["anchor_day"], cur)
-                    count += 1
 
         out = []
         for bud in self._q("SELECT * FROM budgets ORDER BY archived, name COLLATE NOCASE"):
@@ -1677,14 +1797,18 @@ class Database:
                 "kind": s["kind"],
                 "amount": s["amount"],
                 "currency": s["currency"],
-                "next_due": s["next_due"],
+                "next_due": occ["due"],
+                "occurrence": occ["date"],
+                "moved": occ["moved"],
                 "account_id": s["account_id"],
                 "account_name": s["account_name"],
                 "partner_name": s["partner_name"],
             }
             for s in self._schedule_list(active_only=True)
-            if s["next_due"] <= today.isoformat()
+            for occ in s["pending"]
+            if occ["due"] <= today.isoformat()
         ]
+        due.sort(key=lambda item: item["next_due"])
         latest = self._latest_rates()
         missing = self._missing_rates()
         total_all = None
@@ -1846,7 +1970,7 @@ class Database:
                 "Az adatbázis nem üres. Az importálás minden meglévő adatot lecserél – "
                 "ezt külön meg kell erősíteni."
             )
-        for table in ("budget_cost_centers", "budget_categories", "budgets", "lines", "transactions", "schedules",
+        for table in ("schedule_occ", "budget_cost_centers", "budget_categories", "budgets", "lines", "transactions", "schedules",
                       "accounts", "partners", "cost_centers", "locations", "rates"):
             self._conn.execute(f"DELETE FROM {table}")
         # Egyetlen utasítással törlünk: az SQLite az utasítás végén ellenőrzi a szülő–gyerek
