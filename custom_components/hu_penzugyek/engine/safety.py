@@ -44,6 +44,7 @@ class Safety:
         _backup.restore_into(self._conn, self._path, name)
         self._conn.row_factory = sqlite3.Row
         self._migrate(self._conn)  # régebbi verzió mentése is visszaállítható
+        _backup.restore_documents(self._conn, self._path)
         return {"ok": True, "safety": safety["name"], "health": self._health()}
 
     def _health(self, deep: bool = False) -> dict[str, Any]:

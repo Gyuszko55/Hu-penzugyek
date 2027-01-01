@@ -19,7 +19,8 @@
         "title": "Pénzügyek options",
         "data": {
           "notify_service": "Notify service for due items (e.g. notify.mobile_app_my_phone)",
-          "allow_non_admin": "Allow non-admin users"
+          "allow_non_admin": "Allow non-admin users",
+          "amount_sensors": "Balances and amounts as sensors (sensors are visible to every user)"
         }
       }
     }

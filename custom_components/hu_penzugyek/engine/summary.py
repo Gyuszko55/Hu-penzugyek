@@ -61,6 +61,8 @@ class Summary:
             "today": today.isoformat(),
             "currency": self._currency,
             "accounts": accounts,
+            # Minden létező számla (az archivált is): a már nem létezők szenzorai törölhetők.
+            "account_ids": [r["id"] for r in self._q("SELECT id FROM accounts")],
             "total": totals.get(self._currency, 0),
             "totals": totals,
             "total_all": total_all,

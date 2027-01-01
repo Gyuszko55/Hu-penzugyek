@@ -150,3 +150,23 @@ def test_missing_or_changed_file_is_detected(database):
     assert not health["ok"] and any("megsérült vagy megváltozott" in p for p in health["problems"])
     c("doc_delete", {"id": b["id"]})
     assert c("health")["ok"]
+
+
+def test_backup_keeps_documents_and_restore_brings_files_back(database):
+    c = database.call
+    tx = c("tx_list", {"limit": 1})["items"][0]["id"] if isinstance(c("tx_list", {"limit": 1}), dict) else c("tx_list", {"limit": 1})[0]["id"]
+    doc = c("doc_add", {"tx_id": tx, "name": "szamla.pdf", "data_b64": b64(PDF)})["id"]
+    saved = c("backup_create")["name"]
+    copies = os.path.join(os.path.dirname(database.docs), "hu_penzugyek_backups", "dokumentumok")
+    assert len(os.listdir(copies)) == 1
+    c("doc_delete", {"id": doc})
+    c("backup_create", {"reason": "napi"})
+    assert os.listdir(database.docs) == [] and len(os.listdir(copies)) == 1      # a kézi mentés még hivatkozik rá
+    assert c("backup_restore", {"name": saved})["health"]["ok"]
+    assert base64.b64decode(c("doc_get", {"id": doc})["data_b64"]) == PDF
+    # ha már sem az adatbázis, sem mentés nem hivatkozik rá, a másolat is törlődik
+    c("doc_delete", {"id": doc})
+    for item in c("backup_list")["items"]:
+        c("backup_delete", {"name": item["name"]})
+    c("backup_create", {"reason": "napi"})
+    assert os.listdir(copies) == []

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
@@ -21,6 +23,13 @@ async def async_setup_entry(
     coordinator: DataUpdateCoordinator = runtime.coordinator
     currency: str = runtime.currency
 
+    counters = [DueSensor(coordinator, entry, runtime.amount_sensors), BudgetSensor(coordinator, entry, runtime.amount_sensors)]
+    if not runtime.amount_sensors:
+        # Összeg nem kerülhet szenzorba: csak a darabszámok maradnak, a korábbi összeg-szenzorok törlődnek.
+        _remove_entities(hass, entry, lambda key: key.startswith("account_") or key in SUMMARY_KEYS)
+        async_add_entities(counters)
+        return
+
     async_add_entities(
         [
             SummarySensor(coordinator, entry, currency, "total", "Összes egyenleg", "mdi:sigma"),
@@ -34,8 +43,7 @@ async def async_setup_entry(
             SummarySensor(
                 coordinator, entry, currency, "month_income", "Havi bevétel", "mdi:cash-plus"
             ),
-            DueSensor(coordinator, entry),
-            BudgetSensor(coordinator, entry),
+            *counters,
         ]
     )
 
@@ -43,6 +51,12 @@ async def async_setup_entry(
 
     @callback
     def _add_new_accounts() -> None:
+        existing = (coordinator.data or {}).get("account_ids") or []
+        if existing:
+            # A már nem létező számlák szenzorai ne maradjanak „nem elérhető” állapotban.
+            keep = {f"account_{i}" for i in existing}
+            _remove_entities(hass, entry, lambda key: key.startswith("account_") and key not in keep)
+            known.intersection_update(existing)  # mentésből visszahozott számla szenzora újra létrejöhet
         new = [
             AccountSensor(coordinator, entry, currency, account)
             for account in (coordinator.data or {}).get("accounts", [])
@@ -56,8 +70,22 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_add_listener(_add_new_accounts))
 
 
+SUMMARY_KEYS = frozenset({"total", "total_all", "net_worth", "month_expense", "month_income"})
+
+
+@callback
+def _remove_entities(hass: HomeAssistant, entry: ConfigEntry, unwanted: Callable[[str], bool]) -> None:
+    """A feltételnek megfelelő saját entitások törlése a nyilvántartásból (a kulcs: az egyedi azonosító vége)."""
+    registry, prefix = er.async_get(hass), f"{entry.entry_id}_"
+    for item in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if item.unique_id.startswith(prefix) and unwanted(item.unique_id.removeprefix(prefix)):
+            registry.async_remove(item.entity_id)
+
+
 class _Base(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
+    # A tételes listák nem kerülnek az előzmények közé.
+    _unrecorded_attributes = frozenset({"items", "rezsikoveto", "expected_over"})
 
     def __init__(self, coordinator: DataUpdateCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
@@ -129,8 +157,9 @@ class BudgetSensor(_Base):
     _attr_name = "Túllépett keretek"
     _attr_icon = "mdi:chart-donut"
 
-    def __init__(self, coordinator, entry) -> None:
+    def __init__(self, coordinator, entry, details: bool = True) -> None:
         super().__init__(coordinator, entry)
+        self._details = details
         self._attr_unique_id = f"{entry.entry_id}_budgets_over"
 
     def _budgets(self) -> list[dict[str, Any]]:
@@ -142,6 +171,8 @@ class BudgetSensor(_Base):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        if not self._details:
+            return {}
         return {
             "expected_over": [b["name"] for b in self._budgets() if b["status"] == "warn"],
             "items": [
@@ -157,8 +188,9 @@ class DueSensor(_Base):
     _attr_name = "Esedékes tételek"
     _attr_icon = "mdi:calendar-alert"
 
-    def __init__(self, coordinator, entry) -> None:
+    def __init__(self, coordinator, entry, details: bool = True) -> None:
         super().__init__(coordinator, entry)
+        self._details = details
         self._attr_unique_id = f"{entry.entry_id}_due"
 
     @property
@@ -167,5 +199,7 @@ class DueSensor(_Base):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        if not self._details:
+            return {}
         data = self.coordinator.data or {}
         return {"items": data.get("due", []), "rezsikoveto": data.get("ext_due", [])}

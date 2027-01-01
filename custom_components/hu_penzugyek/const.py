@@ -1,13 +1,14 @@
 """Állandók a Pénzügyek integrációhoz."""
 
 DOMAIN = "hu_penzugyek"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 DB_FILE = "hu_penzugyek.db"
 
 CONF_CURRENCY = "currency"
 CONF_NOTIFY_SERVICE = "notify_service"
 CONF_ALLOW_NON_ADMIN = "allow_non_admin"
+CONF_AMOUNT_SENSORS = "amount_sensors"
 
 SIGNAL_UPDATED = f"{DOMAIN}_updated"
 

@@ -176,3 +176,21 @@ def test_health_reports_inconsistency(database):
     database._conn.commit()
     health = database.call("health")
     assert not health["ok"] and any("tételsorainak összege" in p for p in health["problems"])
+
+
+def test_reimport_keeps_account_id(tmp_path):
+    """Az azonos nevű számla újraimportálás után is ugyanaz a számla – a Home Assistant szenzora nem duplázódik."""
+    import gzip
+
+    def load(text):
+        d.call("import_financisto", {"data_b64": base64.b64encode(gzip.compress(text.encode())).decode(), "replace": True})
+        return {a["name"]: a["id"] for a in d.call("bootstrap")["accounts"]}
+
+    d = db.Database(str(tmp_path / "p.db"), "HUF", now=Ticker())
+    d.open()
+    d.call("account_save", {"name": "Más"})
+    first = load(FINANCISTO)["Minta kassza"]
+    assert load(FINANCISTO)["Minta kassza"] == first
+    renamed = load(FINANCISTO.replace("Minta kassza", "Új kassza"))["Új kassza"]
+    assert renamed > first and d.call("summary")["account_ids"] == [renamed]
+    d.close()

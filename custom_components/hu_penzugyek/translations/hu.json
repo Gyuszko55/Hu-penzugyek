@@ -19,7 +19,8 @@
         "title": "Pénzügyek beállításai",
         "data": {
           "notify_service": "Értesítő szolgáltatás az esedékes tételekhez (pl. notify.mobile_app_telefonom)",
-          "allow_non_admin": "Nem adminisztrátor felhasználók is használhatják"
+          "allow_non_admin": "Nem adminisztrátor felhasználók is használhatják",
+          "amount_sensors": "Egyenlegek és összegek szenzorként (a szenzorokat minden felhasználó látja)"
         }
       }
     }

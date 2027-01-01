@@ -1,5 +1,17 @@
 # Változások
 
+## 1.3.0
+
+- **Importálás után is ugyanazok a szenzorok:** az azonos nevű és pénznemű számla megtartja az azonosítóját, a már nem
+  létező számlák szenzorai maguktól törlődnek (korábban minden importálás után `_2`, `_3` végű szenzorok jöttek létre).
+- **Láthatóság:** a `hu_penzugyek.add_transaction` szolgáltatást felhasználó csak akkor hívhatja, ha a panelt is
+  használhatja (automatizmusból változatlan). A Home Assistantban megjelenő értesítés csak darabszámot ír, ha a panel
+  csak rendszergazdáké; a telefonos értesítés részletes marad. Új beállítás: az egyenlegek és összegek szenzorai
+  kikapcsolhatók. A szenzorok tételes listái nem kerülnek az előzmények közé.
+- **Napi mentés és értesítés pótlása:** ha a Home Assistant 8:00-kor nem futott, a következő indulás után pótolja.
+- **A csatolt dokumentumok is a mentés részei:** a `hu_penzugyek_backups/dokumentumok` mappába másolódnak,
+  visszaállításkor a hiányzó fájlok onnan pótlódnak.
+
 ## 1.2.0
 
 - **Kifizetett számla sem vész el:** amit a Rezsikövető magától kifizetettnek vesz (beszedés, bankkártya), vagy amit

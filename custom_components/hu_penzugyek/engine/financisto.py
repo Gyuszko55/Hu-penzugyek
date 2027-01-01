@@ -108,6 +108,8 @@ class Financisto:
         if existing:
             # A lecserélés előtt mentés készül a meglévő adatokról – az importálás így visszacsinálható.
             backup_name = _backup.create_backup(self._conn, self._path, "import", self._clock.now())["name"]
+        # Az azonos nevű és pénznemű számla megtartja az azonosítóját: a szenzora és annak előzménye így megmarad.
+        old_ids = {(a["name"].casefold(), a["currency"]): a["id"] for a in self._q("SELECT id, name, currency FROM accounts")}
         for table in ("ext_booked", "ext_links", "schedule_occ", "budget_cost_centers", "budget_categories", "budgets", "lines", "transactions", "schedules",
                       "accounts", "partners", "cost_centers", "locations", "rates"):
             self._conn.execute(f"DELETE FROM {table}")
@@ -141,9 +143,10 @@ class Financisto:
             currency = currencies.get(acc.get("currency_id", ""), self._currency)
             account_cur[acc["_id"]] = currency
             account_ids[acc["_id"]] = self._conn.execute(
-                "INSERT INTO accounts (name, type, opening_balance, archived, currency,"
-                " credit_limit, info) VALUES (?,?,0,?,?,?,?)",
+                "INSERT INTO accounts (id, name, type, opening_balance, archived, currency,"
+                " credit_limit, info) VALUES (?,?,?,0,?,?,?,?)",
                 (
+                    old_ids.get((name.casefold(), currency)),  # None: új azonosító
                     name,
                     _FIN_ACCOUNT_TYPES.get(acc.get("type", ""), "other"),
                     0 if acc.get("is_active", "1") == "1" else 1,

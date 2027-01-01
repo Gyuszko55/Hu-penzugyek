@@ -114,7 +114,7 @@ def integration(monkeypatch):
     daily, hourly, started = {}, {}, {}
     for name in ("voluptuous", "homeassistant", "homeassistant.components", "homeassistant.components.http", "homeassistant.config_entries",
                  "homeassistant.const", "homeassistant.core", "homeassistant.exceptions", "homeassistant.helpers", "homeassistant.helpers.config_validation",
-                 "homeassistant.helpers.dispatcher", "homeassistant.helpers.event", "homeassistant.helpers.start", "homeassistant.helpers.update_coordinator", "homeassistant.util",
+                 "homeassistant.helpers.dispatcher", "homeassistant.helpers.event", "homeassistant.helpers.start", "homeassistant.helpers.entity_registry", "homeassistant.helpers.update_coordinator", "homeassistant.util",
                  "homeassistant.util.dt"):
         if name == "voluptuous" and importlib.util.find_spec("voluptuous"):
             continue
@@ -185,12 +185,12 @@ def test_setup_write_events_service_daily_unload(integration, tmp_path):
 
         # szolgáltatás: bizonylat névvel, hibánál érthető kivétel
         handler = hass.services_registered[("hu_penzugyek", "add_transaction")]
-        out = await handler(types.SimpleNamespace(data={"account": "Kassza", "amount": 99.5, "partner": "Bolt"}))
+        out = await handler(types.SimpleNamespace(data={"account": "Kassza", "amount": 99.5, "partner": "Bolt"}, context=types.SimpleNamespace(user_id=None)))
         await hass.settle()
         assert out["id"] and runtime.coordinator.data["total"] == 650.5
         assert (await integration.ws_call(hass, admin, {"id": 6, "method": "audit_list", "params": {"limit": 1}})) is None and admin.results[6]["items"][0]["source"] == "szolgáltatás"
         with pytest.raises(sys.modules["homeassistant.exceptions"].ServiceValidationError):
-            await handler(types.SimpleNamespace(data={"account": "Nincs ilyen", "amount": 5}))
+            await handler(types.SimpleNamespace(data={"account": "Nincs ilyen", "amount": 5}, context=types.SimpleNamespace(user_id=None)))
 
         # napi feladat 8:00-kor: mentés készül, és csak egyszer naponta
         assert integration.daily["when"] == {"hour": 8, "minute": 0, "second": 0}
@@ -256,7 +256,7 @@ def _rezsi_commands(calls, state):
 
 def test_rezsikoveto_works_without_open_panel(integration, tmp_path):
     async def scenario():
-        hass, entry = FakeHass(tmp_path), FakeEntry()
+        hass, entry = FakeHass(tmp_path), FakeEntry({"allow_non_admin": True})
         hass.rezsi_entries = [types.SimpleNamespace(entry_id="h1", disabled_by=None)]
         await integration.async_setup_entry(hass, entry)
         runtime, calls, state = hass.data["hu_penzugyek"]["runtime"], [], {"paid": False}
@@ -278,10 +278,44 @@ def test_rezsikoveto_works_without_open_panel(integration, tmp_path):
         await integration.ws_call(hass, conn, {"id": 2, "method": "ext_sync", "params": {"snapshot": {"status": "absent"}}})
         await hass.settle()
         assert [i["state"] for i in conn.results[1]["items"]] == ["open", "paid"] and conn.errors[2][0] == "unknown_method"
-        # jogosultság nélkül a frissítés sem érhető el
+        # jogosultság nélkül a frissítés sem érhető el, és a mindenkinek látszó értesítésben nincs összeg
+        runtime.allow_non_admin = False
+        await integration._async_notify_due(hass, push=False)
+        assert hass.notifications[-1].startswith("2 számla a Rezsikövetőből.") and "HUF" not in hass.notifications[-1]
         guest = FakeConnection(admin=False)
         await integration.ws_call(hass, guest, {"id": 3, "method": "ext_refresh"})
         assert guest.errors[3][0] == "unauthorized"
+        await integration.async_unload_entry(hass, entry)
+
+    run(scenario())
+
+
+def test_service_needs_panel_permission_and_missed_daily_job_is_made_up(integration, tmp_path):
+    async def scenario():
+        hass, entry = FakeHass(tmp_path), FakeEntry()
+        await integration.async_setup_entry(hass, entry)
+        conn, runtime = FakeConnection(), hass.data["hu_penzugyek"]["runtime"]
+        users = {"a": types.SimpleNamespace(is_admin=True), "g": types.SimpleNamespace(is_admin=False)}
+
+        async def get_user(ident):
+            return users.get(ident)
+
+        hass.auth = types.SimpleNamespace(async_get_user=get_user)
+        await integration.ws_call(hass, conn, {"id": 1, "method": "account_save", "params": {"name": "Kassza"}})
+        add = lambda user: hass.services_registered[("hu_penzugyek", "add_transaction")](  # noqa: E731
+            types.SimpleNamespace(data={"account": "Kassza", "amount": 5}, context=types.SimpleNamespace(user_id=user)))
+        assert (await add(None))["id"] and (await add("a"))["id"]
+        for user in ("g", "ismeretlen"):
+            with pytest.raises(sys.modules["homeassistant.exceptions"].ServiceValidationError):
+                await add(user)
+        runtime.allow_non_admin = True
+        assert (await add("g"))["id"]
+        # 8:00 után induló Home Assistant: a kimaradt napi mentés pótlódik, de csak egyszer
+        for _ in range(2):
+            await integration.started["func"](hass)
+            await integration.ws_call(hass, conn, {"id": 2, "method": "backup_list"})
+            assert [b["reason"] for b in conn.results[2]["items"]] == ["napi"]
+        await hass.settle()
         await integration.async_unload_entry(hass, entry)
 
     run(scenario())

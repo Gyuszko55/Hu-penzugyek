@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 1.2.0
+Verzió: 1.3.0
 
 ## Képernyőképek
 
@@ -220,6 +220,12 @@ mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 - **Mentés magától készül:** naponta egyszer (08:00-kor), minden sémát érintő verziófrissítés előtt,
   Financisto-importálás előtt és visszaállítás előtt. A fájlok a `config/hu_penzugyek_backups` mappában
   vannak, önálló SQLite-adatbázisként; fajtánként csak a legújabbak maradnak meg (napi: 14, kézi: 30).
+- **Dokumentumok:** a csatolmányok (`config/hu_penzugyek_docs`) minden mentéskor átmásolódnak a
+  `hu_penzugyek_backups/dokumentumok` mappába, visszaállításkor a hiányzó fájlok onnan pótlódnak. A véglegesen törölt
+  dokumentum másolata addig marad meg, amíg van rá hivatkozó mentés.
+- **Kimaradt nap:** ha a Home Assistant 8:00-kor nem futott, a napi mentés és értesítés a következő indulás után pótlódik.
+- **Ki mit lát:** a szenzorokat és a Home Assistant értesítéseit minden felhasználó látja. Az összegek szenzorai az
+  integráció beállításaiban kikapcsolhatók; az értesítés csak darabszámot ír, ha a panel csak rendszergazdáké.
 - **Kézi mentés, letöltés, visszaállítás:** a Törzsadatok fül „Adatbiztonság” kártyáján. A visszaállítás
   megerősítést kér, és előtte a pillanatnyi állapotról is mentést készít, tehát visszacsinálható.
 - **Épségellenőrzés:** induláskor és a kártya megnyitásakor fut. Jelzi, ha az adatbázisfájl sérült, ha
@@ -359,7 +365,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel; utánuk a Rezsikövető lejárt, ma esedékes és könyvelésre váró számláit.
 
-## Ismert korlátok (1.2.0)
+## Ismert korlátok (1.3.0)
 
 - **Mi van gépi teszttel ellenőrizve, és mi nincs.** A számolás, a mentés, a visszaállítás, az
   importálás és a régi adatbázisok frissítése automatikus teszteken fut. A Home Assistanttal való
@@ -374,8 +380,7 @@ darabszámmal és végösszeggel; utánuk a Rezsikövető lejárt, ma esedékes 
 - A költségkeret havi; heti vagy éves keret nincs.
 - A banki importálás két kitalált formátumon lett kipróbálva; valódi kivonatnál az oszlopok
   hozzárendelését érdemes az előnézetben ellenőrizni. Átvezetést nem ismer fel.
-- A csatolt dokumentumok a `config/hu_penzugyek_docs` mappában vannak; az adatbázis-mentés ezeket nem
-  tartalmazza (a Home Assistant saját mentése igen).
+- A mentés letöltése csak az adatbázist adja; a csatolt dokumentumok másolata a szerveren marad.
 - A rögzítéshez kapcsolat kell a Home Assistanttal (nincs offline mód).
 
 ## Licenc

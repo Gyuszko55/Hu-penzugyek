@@ -25,6 +25,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_ALLOW_NON_ADMIN,
+    CONF_AMOUNT_SENSORS,
     CONF_CURRENCY,
     CONF_NOTIFY_SERVICE,
     DB_FILE,
@@ -43,6 +44,7 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.SENSOR]
 NOTIFICATION_ID = f"{DOMAIN}_due"
 SERVICE_ADD = "add_transaction"
+DAILY_HOUR = 8  # a napi mentés és értesítés órája
 SERVICE_ADD_SCHEMA = vol.Schema(
     {
         vol.Required("account"): cv.string,
@@ -69,6 +71,7 @@ class Runtime:
     currency: str
     allow_non_admin: bool
     notify_service: str
+    amount_sensors: bool = True
 
 
 def _runtime(hass: HomeAssistant) -> Runtime | None:
@@ -111,6 +114,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         currency=currency,
         allow_non_admin=entry.options.get(CONF_ALLOW_NON_ADMIN, False),
         notify_service=(entry.options.get(CONF_NOTIFY_SERVICE) or "").strip(),
+        amount_sensors=entry.options.get(CONF_AMOUNT_SENSORS, True),
     )
     domain_data["runtime"] = runtime
 
@@ -141,6 +145,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     async def _add_transaction(call: ServiceCall) -> ServiceResponse:
         """Bizonylat felvétele automatizmusból, szkriptből vagy hangvezérlésből."""
+        # Automatizmusnak nincs felhasználója; felhasználónál ugyanaz a jogosultság kell, mint a panelhez.
+        if call.context.user_id and not runtime.allow_non_admin:
+            user = await hass.auth.async_get_user(call.context.user_id)
+            if user is None or not user.is_admin:
+                raise ServiceValidationError("Nincs jogosultságod bizonylatot felvenni.")
         try:
             result = await hass.async_add_executor_job(db.call, "quick_add", dict(call.data), "szolgáltatás")
         except ValidationError as err:
@@ -158,9 +167,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     async def _started(_hass: HomeAssistant) -> None:
         """Induláskor a Rezsikövető később töltődhet be: az adatait a teljes indulás után vesszük át."""
+        if dt_util.now().hour >= DAILY_HOUR and not await _daily_done():
+            await _daily(None)  # a 8:00-s feladat kimaradt, mert akkor épp nem futott a Home Assistant
+            return
         await _async_sync_rezsi(hass)
         await coordinator.async_refresh()
         await _async_notify_due(hass, push=False)
+
+    async def _daily_done() -> bool:
+        """Lefutott-e ma a napi feladat (a napi mentés jelzi)."""
+        today = dt_util.now().date().isoformat()
+        items = (await hass.async_add_executor_job(db.call, "backup_list"))["items"]
+        return any(i["reason"] == "napi" and i["created"].startswith(today) for i in items)
 
     async def _hourly(_now) -> None:
         await _async_sync_rezsi(hass)
@@ -175,7 +193,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_refresh()
         await _async_notify_due(hass, push=True)
 
-    entry.async_on_unload(async_track_time_change(hass, _daily, hour=8, minute=0, second=0))
+    entry.async_on_unload(async_track_time_change(hass, _daily, hour=DAILY_HOUR, minute=0, second=0))
     # Óránként, de nem egész órakor (akkor fut a legtöbb más automatizmus).
     entry.async_on_unload(async_track_time_change(hass, _hourly, minute=17, second=0))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
@@ -272,10 +290,9 @@ async def _async_notify_due(hass: HomeAssistant, push: bool) -> None:
     heads = ([f"{len(due)} ütemezett tétel vár megerősítésre"] if due else []) + (
         [f"{len(ext_due)} számla a Rezsikövetőből"] if ext_due else [])
     head = ", ".join(heads)
-    message = (
-        f"{head}:\n{rows}\n\n"
-        f"[Megnyitás](/{PANEL_URL})"
-    )
+    # A Home Assistant értesítését minden felhasználó látja: a részletek csak akkor kerülnek bele, ha a panel is nyitott nekik.
+    message = f"{head}:\n{rows}" if runtime.allow_non_admin else f"{head}."
+    message += f"\n\n[Megnyitás](/{PANEL_URL})"
     persistent_notification.async_create(
         hass, message, title="Pénzügyek – esedékes tételek", notification_id=NOTIFICATION_ID
     )

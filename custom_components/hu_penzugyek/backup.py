@@ -7,15 +7,21 @@ is következetes pillanatkép készül.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+import shutil
 import sqlite3
 from datetime import datetime
 from typing import Any
 
 from .core.exceptions import ValidationError
 
+_LOGGER = logging.getLogger(__name__)
 BACKUP_DIR = "hu_penzugyek_backups"
+# A csatolt dokumentumok mappája, és a másolatuk a mentésmappán belül (a fájlok tartalma sosem változik).
+DOCS_DIR = "hu_penzugyek_docs"
+DOCS_COPY = "dokumentumok"
 # Miért készült a mentés, és hányat őrzünk meg belőle (a kézi mentésből a legtöbbet).
 REASONS = {
     "kezi": ("kézi mentés", 30),
@@ -90,7 +96,72 @@ def create_backup(conn: sqlite3.Connection, db_path: str, reason: str, now: date
     same = [b for b in list_backups(db_path) if b["reason"] == reason]
     for old in same[keep:]:
         os.remove(os.path.join(folder, old["name"]))
+    try:
+        copy_documents(conn, db_path)
+        if reason == "napi":
+            prune_documents(conn, db_path)
+    except OSError:
+        # Az adatbázis mentése ettől még érvényes.
+        _LOGGER.exception("A csatolt dokumentumok mentése nem sikerült")
     return next(b for b in list_backups(db_path) if b["name"] == name)
+
+
+def _documents(conn: sqlite3.Connection) -> dict[str, int]:
+    """A nyilvántartott dokumentumfájlok neve és mérete (régi adatbázisban még nincs ilyen tábla)."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='documents'").fetchone():
+        return {}
+    return {r[0]: r[1] for r in conn.execute("SELECT stored, size FROM documents") if r[0]}
+
+
+def _copy_missing(names: dict[str, int], source: str, target: str) -> int:
+    """A hiányzó fájlok átmásolása; a sérült (eltérő méretű) forrás kimarad, a meglévő másolat érintetlen."""
+    copied = 0
+    for name, size in names.items():
+        src, dst = os.path.join(source, name), os.path.join(target, name)
+        if os.path.exists(dst) or not os.path.isfile(src) or os.path.getsize(src) != size:
+            continue
+        os.makedirs(target, exist_ok=True)
+        shutil.copyfile(src, f"{dst}.tmp")
+        os.replace(f"{dst}.tmp", dst)
+        copied += 1
+    return copied
+
+
+def _doc_folders(db_path: str) -> tuple[str, str]:
+    return os.path.join(os.path.dirname(os.path.abspath(db_path)), DOCS_DIR), os.path.join(backup_dir(db_path), DOCS_COPY)
+
+
+def copy_documents(conn: sqlite3.Connection, db_path: str) -> int:
+    """Az új dokumentumok másolása a mentésmappába."""
+    docs, copies = _doc_folders(db_path)
+    return _copy_missing(_documents(conn), docs, copies)
+
+
+def restore_documents(conn: sqlite3.Connection, db_path: str) -> int:
+    """A visszaállított adatbázis hiányzó dokumentumfájljainak pótlása a másolatból."""
+    docs, copies = _doc_folders(db_path)
+    return _copy_missing(_documents(conn), copies, docs)
+
+
+def prune_documents(conn: sqlite3.Connection, db_path: str) -> int:
+    """Azok a másolatok törölhetők, amelyekre sem az élő adatbázis, sem egyetlen megőrzött mentés nem hivatkozik."""
+    copies = _doc_folders(db_path)[1]
+    if not os.path.isdir(copies):
+        return 0
+    needed = set(_documents(conn))
+    for item in list_backups(db_path):
+        try:
+            saved = sqlite3.connect(f"file:{os.path.join(backup_dir(db_path), item['name'])}?mode=ro", uri=True)
+            try:
+                needed |= set(_documents(saved))
+            finally:
+                saved.close()
+        except sqlite3.Error:
+            return 0  # olvashatatlan mentésnél inkább semmit nem törlünk
+    extra = [n for n in os.listdir(copies) if n not in needed]
+    for name in extra:
+        os.remove(os.path.join(copies, name))
+    return len(extra)
 
 
 def check_file(path: str) -> str | None:

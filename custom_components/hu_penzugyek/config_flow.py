@@ -9,12 +9,13 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 
-from .const import CONF_ALLOW_NON_ADMIN, CONF_CURRENCY, CONF_NOTIFY_SERVICE, DOMAIN
+from .const import CONF_ALLOW_NON_ADMIN, CONF_AMOUNT_SENSORS, CONF_CURRENCY, CONF_NOTIFY_SERVICE, DOMAIN
 
 OPTIONS_SCHEMA = vol.Schema(
     {
         vol.Optional(CONF_NOTIFY_SERVICE, default=""): str,
         vol.Optional(CONF_ALLOW_NON_ADMIN, default=False): bool,
+        vol.Optional(CONF_AMOUNT_SENSORS, default=True): bool,
     }
 )
 
