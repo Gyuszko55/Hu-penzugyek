@@ -17,6 +17,7 @@ from ..core import money
 from ..core.exceptions import ValidationError
 
 MAX_ROWS = 5000
+MAX_BYTES = 2_500_000  # egy websocket-üzenetbe férjen (lásd a dokumentumoknál)
 FIELDS = ("date", "amount", "debit", "credit", "fee", "partner", "note", "currency", "state")
 FIELD_LABELS = {
     "date": "Dátum", "amount": "Összeg (előjeles)", "debit": "Terhelés (kiadás)", "credit": "Jóváírás (bevétel)",

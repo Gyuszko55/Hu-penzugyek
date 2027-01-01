@@ -11,7 +11,9 @@ from typing import Any
 from ..core.exceptions import ValidationError
 
 DOCS_DIR = "hu_penzugyek_docs"
-MAX_BYTES = 3 * 1024 * 1024
+# A fájl base64-ben, egyetlen websocket-üzenetben érkezik; a Home Assistant 4 MiB-nál nagyobb üzenetnél
+# bontja a kapcsolatot, a base64 pedig harmadával növeli a méretet – ezért 2,5 MB a felső határ.
+MAX_BYTES = 2_500_000
 MAX_PER_TX = 10
 # A fájl típusát a tartalma elejéről állapítjuk meg, nem a nevéből vagy a küldött típusból.
 _KINDS: tuple[tuple[str, str, Any], ...] = (
@@ -63,7 +65,7 @@ class Documents:
         if not data:
             raise ValidationError("A fájl üres.")
         if len(data) > MAX_BYTES:
-            raise ValidationError(f"A fájl túl nagy (legfeljebb {MAX_BYTES // (1024 * 1024)} MB).")
+            raise ValidationError("A fájl túl nagy (legfeljebb 2,5 MB).")
         kind = sniff(data)
         if not kind:
             raise ValidationError("Csak kép (JPEG, PNG, GIF, WebP, HEIC) vagy PDF csatolható.")

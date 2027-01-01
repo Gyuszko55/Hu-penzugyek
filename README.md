@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.22.1 (kísérleti változat)
+Verzió: 0.23.0 (kiadásjelölt)
 
 ## Telepítés HACS-szel
 
@@ -217,7 +217,7 @@ mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
 A bizonylat űrlapjának alján fénykép (a telefon kamerájával) vagy fájl csatolható: blokk, számla, garancia.
 
-- **Típusok:** kép (JPEG, PNG, GIF, WebP, HEIC) és PDF, fájlonként legfeljebb 3 MB, bizonylatonként 10 darab.
+- **Típusok:** kép (JPEG, PNG, GIF, WebP, HEIC) és PDF, fájlonként legfeljebb 2,5 MB, bizonylatonként 10 darab.
   A típust a fájl tartalma dönti el, nem a neve. A fényképet a panel feltöltés előtt lekicsinyíti.
 - **Hol vannak:** a `config/hu_penzugyek_docs` mappában; az adatbázis a nevüket, méretüket és
   ujjlenyomatukat őrzi, megnyitáskor ellenőrzi, hogy a fájl nem változott-e. A Pénzügyek saját mentései
@@ -328,9 +328,20 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.22.1)
+## Ismert korlátok (0.23.0)
 
-- Az árfolyamok kézi karbantartásúak.
-- A költségkeret csak havi lehet.
-- Nincs export és sablon.
+- **Kiadásjelölt.** A 0.16.0 óta készült részek gépi teszteken futnak (a számolás, a mentés, a
+  visszaállítás, az importálás), de valódi Home Assistantban még nem lettek végigpróbálva. Az 1.0.0
+  jelölés ennek a próbának a függvénye – lásd a [próbalistát](docs/PROBA.md).
+- Feltölteni (dokumentum, banki kivonat, Financisto-mentés) fájlonként legfeljebb 2,5 MB-ot lehet,
+  mert a Home Assistant ennél nagyobb üzenetet nem fogad.
+- A visszaállítás, a mentés letöltése és törlése, a Financisto-importálás és az árván maradt
+  dokumentumok végleges törlése mindig rendszergazdai jogot kér, akkor is, ha a panel mindenkinek
+  engedélyezve van.
+- Az árfolyamokat kézzel vagy devizás bizonylattal lehet rögzíteni; automatikus letöltés nincs.
+- A költségkeret havi; heti vagy éves keret nincs.
+- A banki importálás két kitalált formátumon lett kipróbálva; valódi kivonatnál az oszlopok
+  hozzárendelését érdemes az előnézetben ellenőrizni. Átvezetést nem ismer fel.
+- A csatolt dokumentumok a `config/hu_penzugyek_docs` mappában vannak; az adatbázis-mentés ezeket nem
+  tartalmazza (a Home Assistant saját mentése igen).
 - A rögzítéshez kapcsolat kell a Home Assistanttal (nincs offline mód).

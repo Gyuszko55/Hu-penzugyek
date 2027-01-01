@@ -34,7 +34,7 @@ from .const import (
     STATIC_URL,
     VERSION,
 )
-from .db import API_METHODS, WRITE_METHODS, Database, ValidationError
+from .db import ADMIN_METHODS, API_METHODS, WRITE_METHODS, Database, ValidationError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -263,6 +263,9 @@ async def ws_call(
     method = msg["method"]
     if method not in API_METHODS:
         connection.send_error(msg["id"], "unknown_method", f"Ismeretlen művelet: {method}")
+        return
+    if method in ADMIN_METHODS and not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Ehhez a művelethez rendszergazdai jogosultság kell.")
         return
     try:
         result = await hass.async_add_executor_job(runtime.db.call, method, msg.get("params") or {}, "panel")

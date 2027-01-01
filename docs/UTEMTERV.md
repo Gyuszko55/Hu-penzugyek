@@ -22,7 +22,8 @@ Alapelvek:
 | 0.20.0 | Banki CSV-importálás: formátumfelismerés, előnézet, duplikációszűrés, partnerfelismerés, visszavonás (külön szabályszerkesztő még nincs) | kész |
 | 0.21.0 | Vagyon: eszközök, kötelezettségek, dátumozott értékelések, nettó vagyon havi alakulása, szenzor | kész |
 | 0.22.0 | Dokumentumok (fénykép, PDF) csatolása bizonylathoz, tartalom szerinti típusellenőrzéssel | kész |
-| 1.0.0 | Stabil, dokumentált kiadás – feltétele a valódi Home Assistantban végzett próba | következik |
+| 0.23.0 | Kiadásjelölt: feltöltési méretkorlát a Home Assistant üzenethatárához igazítva, rendszergazdai védelem a visszaállításra és az importálásra, az integráció saját kódjának tesztje helyettesítő Home Assistanttal, teljes körút-teszt, próbalista | kész |
+| 1.0.0 | Stabil, dokumentált kiadás – feltétele a valódi Home Assistantban végzett próba ([próbalista](PROBA.md)) | a próbára vár |
 
 ## Tudatos döntések, eltérések az eredeti javaslattól
 

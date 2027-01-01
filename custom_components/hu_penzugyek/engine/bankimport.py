@@ -28,6 +28,8 @@ class BankImport:
             raw = base64.b64decode(data_b64 or "", validate=True)
         except (ValueError, TypeError) as err:
             raise ValidationError("A fájl nem olvasható.") from err
+        if len(raw) > bankcsv.MAX_BYTES:
+            raise ValidationError("A kivonat túl nagy (legfeljebb 2,5 MB). Exportáld rövidebb időszakra.")
         delimiter, cells = bankcsv.split_rows(bankcsv.decode(raw))
         columns, data, detected = bankcsv.detect(cells)
         used = {**detected, **{k: v for k, v in (mapping or {}).items() if k in bankcsv.FIELDS}}

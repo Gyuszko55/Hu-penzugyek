@@ -80,6 +80,8 @@ const REZSI_WORDS = {
   hulladek: ["hulladek", "szemet", "szemetdij"],
   kozos: ["kozoskoltseg"],
 };
+// Egy feltöltött fájl legfeljebb ekkora lehet: base64-ben egy websocket-üzenetbe kell férnie (4 MiB).
+const MAX_UPLOAD = 2500000;
 const WEALTH_KIND = {
   real_estate: "Ingatlan", vehicle: "Jármű", investment: "Befektetés", valuable: "Értéktárgy", other: "Egyéb",
   mortgage: "Lakáshitel", loan: "Kölcsön", debt: "Tartozás",
@@ -1203,6 +1205,10 @@ class HuPenzugyekPanel extends HTMLElement {
     }
     if (!data) {
       this._toast("A kiválasztott fájl üres.");
+      return;
+    }
+    if (file.size > MAX_UPLOAD) {
+      this._toast("A kivonat túl nagy (legfeljebb 2,5 MB). Exportáld rövidebb időszakra.");
       return;
     }
     this._dlg = { type: "bank", data, filename: file.name || "", account_id: Number(account), mapping: {}, picks: {}, preview: null, showMap: false };
@@ -2643,7 +2649,7 @@ class HuPenzugyekPanel extends HTMLElement {
       }
     }
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    if (bytes.length > 3 * 1024 * 1024) throw new Error(`A(z) ${name} túl nagy (legfeljebb 3 MB csatolható).`);
+    if (bytes.length > MAX_UPLOAD) throw new Error(`A(z) ${name} túl nagy (legfeljebb 2,5 MB csatolható).`);
     let bin = "";
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return { name, data_b64: btoa(bin), size: bytes.length };
@@ -3145,8 +3151,10 @@ class HuPenzugyekPanel extends HTMLElement {
   // a kiválasztott fájl később (a megerősítés után) már nem mindig olvasható.
   async _readImport(file) {
     let data;
+    let bytes_len = 0;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
+      bytes_len = bytes.length;
       let bin = "";
       for (let i = 0; i < bytes.length; i += 0x8000) {
         bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -3158,6 +3166,10 @@ class HuPenzugyekPanel extends HTMLElement {
     }
     if (!data) {
       this._showImportError("A kiválasztott fájl üres.");
+      return;
+    }
+    if (bytes_len > MAX_UPLOAD) {
+      this._showImportError("A mentés túl nagy (legfeljebb 2,5 MB tölthető fel).");
       return;
     }
     this._startImport(file.name || "mentés", data);

@@ -73,3 +73,15 @@ WRITE_METHODS = {
     "setting_save",
 }
 API_METHODS = READ_METHODS | WRITE_METHODS
+
+# Ezek akkor is csak rendszergazdának járnak, ha a panel mindenkinek engedélyezve van:
+# a teljes adatállományt cserélik le, viszik ki, vagy véglegesen törölnek.
+ADMIN_METHODS = frozenset(
+    {
+        "backup_restore",
+        "backup_delete",
+        "backup_download",
+        "import_financisto",
+        "doc_purge_orphans",
+    }
+)
