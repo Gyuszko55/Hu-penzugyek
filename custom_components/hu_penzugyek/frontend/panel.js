@@ -117,11 +117,13 @@ function periodRange(period) {
 }
 
 const STYLE = `
-  :host { display:block; height:100%; background:var(--primary-background-color);
+  :host { display:block; height:100vh; height:100dvh; background:var(--primary-background-color);
     color:var(--primary-text-color);
     font-family:var(--paper-font-body1_-_font-family, Roboto, "Segoe UI", sans-serif); font-size:15px; }
   * { box-sizing:border-box; }
-  #content { height:100%; overflow:auto; }
+  /* A fejléc, a fülek és az alsó műveletsáv rögzített; csak a középső rész gördül. */
+  #content { height:100%; overflow:hidden; display:flex; flex-direction:column; }
+  .scroll { flex:1 1 auto; min-height:0; overflow:auto; -webkit-overflow-scrolling:touch; }
   .top { display:flex; align-items:center; gap:8px; padding:8px 12px; position:sticky; top:0; z-index:2;
     background:var(--app-header-background-color, var(--primary-color));
     color:var(--app-header-text-color, #fff); }
@@ -161,10 +163,8 @@ const STYLE = `
   .ib.tw.open svg { transform:rotate(90deg); }
   .tw-gap { flex:0 0 40px; }
   [hidden] { display:none !important; }
-  #content { display:flex; flex-direction:column; }
   .top, nav { flex:0 0 auto; }
-  main { flex:1 0 auto; width:100%; box-sizing:border-box; align-content:start; }
-  .tbar { position:sticky; bottom:0; z-index:2; flex:0 0 auto; background:var(--card-background-color);
+  .tbar { z-index:2; flex:0 0 auto; background:var(--card-background-color);
     border-top:1px solid var(--divider-color); box-shadow:0 -2px 6px rgba(0,0,0,.18); }
   .bbtns, .bsheet { max-width:900px; margin:0 auto; box-sizing:border-box; }
   .bbtns { display:flex; gap:8px; padding:6px 12px calc(6px + env(safe-area-inset-bottom, 0px)); }
@@ -560,6 +560,11 @@ class HuPenzugyekPanel extends HTMLElement {
   _render() {
     const dlgEl = this._content.querySelector(".overlay");
     const dlgScroll = dlgEl ? dlgEl.scrollTop : 0;
+    // A gördülő rész minden rajzoláskor újra létrejön: a helyzetét megőrizzük, amíg ugyanaz a nézet.
+    const scrollEl = this._content.querySelector(".scroll");
+    const scrollKey = `${this._view}:${this._accOpen || ""}`;
+    const scrollTop = scrollEl && this._scrollKey === scrollKey ? scrollEl.scrollTop : 0;
+    this._scrollKey = scrollKey;
     const tabs = Object.entries(VIEWS)
       .map(
         ([key, label]) =>
@@ -581,13 +586,14 @@ class HuPenzugyekPanel extends HTMLElement {
       <div class="top">
         <button class="icon" data-act="menu" title="Menü">☰</button>
         <h1>${VIEWS[this._view]}</h1>
-        <button class="btn" data-act="tx-new">+ Új bizonylat</button>
       </div>
       <nav>${tabs}</nav>
-      <main>${body}</main>${this._bar}
+      <div class="scroll"><main>${body}</main></div>${this._bar}
       ${this._dlg ? this._renderDialog() : ""}${this._renderSubs()}`;
     const newDlg = this._content.querySelector(".overlay");
     if (newDlg) newDlg.scrollTop = dlgScroll;
+    const newScroll = this._content.querySelector(".scroll");
+    if (newScroll && scrollTop) newScroll.scrollTop = scrollTop;
     if (this._dlg && this._dlg.type === "tx") this._updateRemain();
   }
 
