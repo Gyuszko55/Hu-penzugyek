@@ -53,7 +53,8 @@ _REPORT_FROM = """
 
 
 # Összeg a fő pénznemre váltva: a tétel napján érvényes (annál nem későbbi)
-# árfolyamon; ha csak későbbi van, a legkorábbin. Árfolyam nélkül NULL.
+# árfolyamon; ha csak későbbi van, a legkorábbin – ez becslés, a kimutatás külön jelzi
+# (`estimated_rates`). Árfolyam nélkül NULL.
 _CONVERT = (
     "l.amount * CASE WHEN a.currency = ? THEN 1.0 ELSE COALESCE("
     "(SELECT r.rate FROM rates r WHERE r.currency = a.currency AND r.date <= t.date"

@@ -28,6 +28,9 @@ class Core:
         self._clock = Clock(now)
         self.startup_backup: dict[str, Any] | None = None
         self._events: list[tuple[str, dict[str, Any]]] = []
+        # Fájlműveletek, amelyeknek az adatbázis-tranzakció sorsát kell követniük (lásd a dokumentumoknál).
+        self._on_commit: list[Any] = []
+        self._on_rollback: list[Any] = []
         self._lock = threading.RLock()
         self._conn: sqlite3.Connection | None = None
 
@@ -93,6 +96,7 @@ class Core:
         with self._lock:
             if self._conn is None:
                 raise ValidationError("Az adatbázis nincs megnyitva.")
+            self._on_commit, self._on_rollback = [], []
             try:
                 writing = method in WRITE_METHODS
                 before = self._audit_before(method, params) if writing else None
@@ -100,28 +104,42 @@ class Core:
                 result = getattr(self, f"_{method}")(**params)
                 events: list[tuple[str, dict[str, Any]]] = []
                 if writing:
-                    try:
-                        events = self._audit_after(method, params, result, before, source)
-                        if budgets is not None:
+                    # A naplóbejegyzés a művelet része: ha nem írható meg, a művelet sem történik meg.
+                    events = self._audit_after(method, params, result, before, source)
+                    if budgets is not None:
+                        try:
                             events += self._budget_events(budgets)
-                    except Exception:  # noqa: BLE001 – a naplózás hibája ne akadályozza meg magát a műveletet
-                        _LOGGER.exception("A változásnapló írása nem sikerült (%s)", method)
+                        except Exception:  # noqa: BLE001 – a keretfigyelmeztetés csak értesítés, nem adat
+                            _LOGGER.exception("A keretfigyelmeztetés számítása nem sikerült (%s)", method)
                 self._conn.commit()
+                self._run_hooks(self._on_commit)
                 self._events.extend(events)
                 return result
             except sqlite3.IntegrityError as err:
-                self._conn.rollback()
+                self._undo()
                 if "UNIQUE" in str(err):
                     raise ValidationError("Ilyen néven már létezik tétel.") from err
                 raise ValidationError(
                     "A hivatkozott számla, partner, kategória vagy költséghely nem létezik."
                 ) from err
             except TypeError as err:
-                self._conn.rollback()
+                self._undo()
                 raise ValidationError(f"Hibás paraméterek: {err}") from err
             except Exception:
-                self._conn.rollback()
+                self._undo()
                 raise
+
+    def _undo(self) -> None:
+        self._conn.rollback()
+        self._run_hooks(self._on_rollback)
+
+    def _run_hooks(self, hooks: list[Any]) -> None:
+        for hook in hooks:
+            try:
+                hook()
+            except OSError:
+                _LOGGER.exception("Egy fájlművelet nem sikerült; az épségellenőrzés jelezni fogja")
+        self._on_commit, self._on_rollback = [], []
 
     def pop_events(self) -> list[tuple[str, dict[str, Any]]]:
         """A legutóbbi módosítások eseményei (a Home Assistant felé kibocsátáshoz); kiolvasáskor ürül."""

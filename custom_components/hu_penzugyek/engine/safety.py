@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import sqlite3
 from typing import Any
@@ -45,7 +46,7 @@ class Safety:
         self._migrate(self._conn)  # régebbi verzió mentése is visszaállítható
         return {"ok": True, "safety": safety["name"], "health": self._health()}
 
-    def _health(self) -> dict[str, Any]:
+    def _health(self, deep: bool = False) -> dict[str, Any]:
         """Az adatbázis épsége és a könyvelés belső egyezései."""
         problems: list[str] = []
         result = self._one("PRAGMA integrity_check")[0]
@@ -66,18 +67,36 @@ class Safety:
              "SELECT COUNT(*) FROM transactions WHERE amount <= 0"),
             ("nem átvezetés bizonylatnak célszámlája van",
              "SELECT COUNT(*) FROM transactions WHERE kind != 'transfer' AND to_account_id IS NOT NULL"),
+            ("devizás bizonylatnál az eredeti pénznem és összeg nem tartozik össze",
+             """SELECT COUNT(*) FROM transactions
+                WHERE (orig_currency != '') != (COALESCE(orig_amount, 0) > 0)"""),
+            ("árfolyam értéke nem pozitív",
+             "SELECT COUNT(*) FROM rates WHERE rate <= 0"),
         )
         for label, sql in checks:
             count = self._one(sql)[0]
             if count:
                 problems.append(f"{count} {label}.")
         docs_dir = os.path.join(os.path.dirname(os.path.abspath(self._path)), "hu_penzugyek_docs")
-        lost = sum(1 for r in self._q("SELECT stored FROM documents") if not os.path.isfile(os.path.join(docs_dir, r["stored"])))
+        lost = changed = 0
+        for r in self._q("SELECT stored, size, sha256 FROM documents"):
+            path = os.path.join(docs_dir, r["stored"])
+            if not os.path.isfile(path):
+                lost += 1
+            elif os.path.getsize(path) != r["size"]:
+                changed += 1
+            elif deep:  # a teljes tartalom ellenőrzése lassabb, ezért csak kérésre
+                with open(path, "rb") as handle:
+                    changed += hashlib.sha256(handle.read()).hexdigest() != r["sha256"]
         if lost:
             problems.append(f"{lost} csatolt dokumentum fájlja hiányzik a tárolóból.")
+        if changed:
+            problems.append(f"{changed} csatolt dokumentum fájlja megsérült vagy megváltozott.")
+        # A bejegyzés nélküli fájl nem adathiba (semmi nem hiányzik), ezért nem rontja az eredményt; külön jelezzük.
+        stray = len(self._doc_stray_files())
         counts = {
             name: self._one(f"SELECT COUNT(*) FROM {name}")[0]
             for name in ("accounts", "transactions", "lines", "schedules", "budgets")
         }
-        return {"ok": not problems, "problems": problems, "counts": counts,
+        return {"ok": not problems, "problems": problems, "counts": counts, "stray_files": stray,
                 "schema_version": SCHEMA_VERSION, "checked": self._clock.stamp()}

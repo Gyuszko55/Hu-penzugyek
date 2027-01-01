@@ -13,7 +13,7 @@ add_transaction:
         text:
     amount:
       name: Összeg
-      description: A bizonylat összege a számla pénznemében.
+      description: A bizonylat összege a számla pénznemében. Szövegként is megadható (pl. "1240,50").
       required: true
       example: 1240
       selector:

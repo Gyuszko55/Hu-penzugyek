@@ -52,3 +52,10 @@ def test_convert_and_split():
 def test_from_minor_round_trip():
     for minor in (0, 1, 99, 100, 3145, 123456789, -52760):
         assert money.to_minor(money.from_minor(minor)) == minor
+
+
+@pytest.mark.parametrize("value", ["1e400", "1e16", 10**16, "-1e16", "9" * 40])
+def test_absurdly_large_amounts_are_refused_cleanly(value):
+    with pytest.raises(ValueError):
+        money.to_minor(value)
+    assert money.to_minor("999999999999999") == 99999999999999900

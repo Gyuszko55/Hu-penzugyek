@@ -1,5 +1,21 @@
 # Változások
 
+## 0.23.1 – külső átvilágítás javításai
+
+- **Változásnapló:** a naplóbejegyzés a művelettel egy tranzakcióban készül. Eddig naplózási hiba
+  esetén a módosítás napló nélkül is megtörtént; most ilyenkor a módosítás sem történik meg.
+- **Dokumentumok:** megszakadt feltöltés után nem marad fájl bejegyzés nélkül, sikertelen törlés
+  után nem marad bejegyzés fájl nélkül. A tárolóban maradt, bejegyzés nélküli fájlokat (pl. régebbi
+  mentés visszaállítása után) az Adatbiztonság kártya jelzi, és törölhetők.
+- **Épségellenőrzés:** megváltozott méretű vagy (a kártyán kért ellenőrzésnél) tartalmú dokumentum,
+  összetartozás nélküli devizás összeg, nem pozitív árfolyam.
+- **Árfolyam:** ha egy devizás bizonylat régebbi a legelső ismert árfolyamnál, a kimutatás
+  „Becslés"-ként jelzi (a számolás nem változott).
+- **Javítás:** képtelenül nagy összeg (pl. `1e400`) belső hiba helyett érthető hibaüzenetet ad.
+- **Szolgáltatás:** az `add_transaction` összege szövegként is megadható; nincs előzetes
+  lebegőpontos átalakítás.
+- **Tesztek:** a 0.3.0, 0.5.0, 0.6.0 és 0.8.0 kiadás kódjával írt adatbázisok frissítése.
+
 ## 0.23.0 – kiadásjelölt
 
 - Javítás: a feltölthető fájlok felső határa 3 MB-ról 2,5 MB-ra csökkent. A Home Assistant 4 MiB-nál

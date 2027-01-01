@@ -97,8 +97,8 @@ class Reports:
         cur = (currency or self._currency).upper()
         if cur == "ALL":
             return {"currency": self._currency, "converted": True,
-                    "missing_rates": self._missing_rates()}
-        return {"currency": cur, "converted": False, "missing_rates": []}
+                    "missing_rates": self._missing_rates(), "estimated_rates": self._estimated_rates()}
+        return {"currency": cur, "converted": False, "missing_rates": [], "estimated_rates": []}
 
     @staticmethod
     def _check_range(date_from: str, date_to: str) -> tuple[date, date]:

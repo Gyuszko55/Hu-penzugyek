@@ -75,6 +75,9 @@ def test_full_journey_keeps_data_consistent_and_restorable(database):
 
     # visszaállítás: pontosan a mentéskori állapot, és előtte biztonsági mentés készült
     c("backup_restore", {"name": saved})
+    # a később csatolt dokumentum fájlja bejegyzés nélkül maradt: ezt jelezzük, és egy lépésben eltakarítható
+    assert c("doc_orphans")["stray"] == 1 and c("health")["stray_files"] == 1
+    assert c("doc_purge_orphans")["stray"] == 1
     assert _state(database) == start
     assert c("health")["ok"]
     assert "visszaallitas" in {b["reason"] for b in c("backup_list")["items"]}

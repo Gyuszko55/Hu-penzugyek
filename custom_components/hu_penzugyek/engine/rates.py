@@ -37,6 +37,23 @@ class Rates:
         )
         return [r["currency"] for r in rows]
 
+    def _estimated_rates(self) -> list[dict[str, Any]]:
+        """Pénznemek, amelyeknél vannak a legelső ismert árfolyamnál régebbi bizonylatok.
+
+        Ezek az átváltott kimutatásokban a legkorábbi ismert árfolyammal szerepelnek – ez becslés,
+        ezért a kimutatás jelzi (kihagyni őket félrevezetőbb volna: eltűnne a költés).
+        """
+        rows = self._q(
+            """SELECT a.currency AS currency, COUNT(*) AS n,
+                      (SELECT MIN(r.date) FROM rates r WHERE r.currency = a.currency) AS first_rate
+               FROM transactions t JOIN accounts a ON a.id = t.account_id
+               WHERE a.currency != ? AND EXISTS (SELECT 1 FROM rates r WHERE r.currency = a.currency)
+                 AND NOT EXISTS (SELECT 1 FROM rates r WHERE r.currency = a.currency AND r.date <= t.date)
+               GROUP BY a.currency ORDER BY a.currency""",
+            (self._currency,),
+        )
+        return [{"currency": r["currency"], "count": r["n"], "first_rate": r["first_rate"]} for r in rows]
+
     def _rate_save(self, currency: str, date: str, rate: Any, id: int | None = None) -> dict[str, Any]:
         currency = (currency or "").strip().upper()
         if not re.fullmatch(r"[A-Z]{3}", currency):

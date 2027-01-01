@@ -20,6 +20,10 @@ def _normal(value):
     return json.loads(json.dumps(value, ensure_ascii=False, sort_keys=True))
 
 
+# A 0.15.0 óta hozzáadott mezők: ezek hiánya a régi eredményben nem eltérés.
+NEWER = {"estimated_rates"}
+
+
 def _diff(a, b, path=""):
     """Az első néhány eltérés helye – hogy a hibaüzenet megmondja, mi változott."""
     if type(a) is not type(b):
@@ -27,6 +31,8 @@ def _diff(a, b, path=""):
     if isinstance(a, dict):
         out = []
         for key in sorted(set(a) | set(b)):
+            if key in NEWER and key not in b:
+                continue
             if key not in a or key not in b:
                 out.append(f"{path}.{key}: csak az egyikben van")
             else:

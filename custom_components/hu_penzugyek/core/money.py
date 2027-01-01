@@ -11,6 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 MINOR_PER_UNIT = 100
+MAX_AMOUNT = Decimal(10) ** 15
 _ONE = Decimal(1)
 _SPACES = (" ", "\u00a0", "\u202f", "\u2009")
 
@@ -37,6 +38,9 @@ def to_decimal(value: Any) -> Decimal:
             raise ValueError("nem szám") from err
     if not number.is_finite():
         raise ValueError("nem véges szám")
+    # Ennél nagyobb összeg nem fér el az adatbázis egész számában (és elírás is biztosan).
+    if abs(number) > MAX_AMOUNT:
+        raise ValueError("túl nagy szám")
     return number
 
 

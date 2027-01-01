@@ -146,4 +146,7 @@ def test_missing_or_changed_file_is_detected(database):
     health = c("health")
     assert not health["ok"] and any("1 csatolt dokumentum fájlja hiányzik" in p for p in health["problems"])
     c("doc_delete", {"id": a["id"]})   # a hiányzó fájlú bejegyzés is törölhető
+    health = c("health")                # a megváltozott fájlt a méretéből is észreveszi
+    assert not health["ok"] and any("megsérült vagy megváltozott" in p for p in health["problems"])
+    c("doc_delete", {"id": b["id"]})
     assert c("health")["ok"]

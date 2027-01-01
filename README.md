@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.23.0 (kiadásjelölt)
+Verzió: 0.23.1 (kiadásjelölt)
 
 ## Telepítés HACS-szel
 
@@ -148,6 +148,11 @@ Ha minden használt devizához van árfolyam, a kimutatások és a diagramok ala
 a fő pénznemre váltva, összevonva készülnek (a tétel napján érvényes árfolyamon),
 az áttekintés pedig mutatja az átszámított mindösszesent is.
 Az árfolyamokat kézzel kell karbantartani, automatikus letöltés nincs.
+
+Ha egy devizás bizonylat régebbi, mint a pénznem legelső rögzített árfolyama, az átváltott
+kimutatás a legkorábbi ismert árfolyammal számolja, és ezt „Becslés" megjegyzéssel jelzi
+(hány bizonylat, melyik pénznem). Kihagyni nem hagyja ki, mert akkor a költés eltűnne az
+összesítésből; pontosítani egy korábbi árfolyam felvételével lehet.
 
 ## Importálás Financistóból
 
@@ -328,7 +333,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.23.0)
+## Ismert korlátok (0.23.1)
 
 - **Kiadásjelölt.** A 0.16.0 óta készült részek gépi teszteken futnak (a számolás, a mentés, a
   visszaállítás, az importálás), de valódi Home Assistantban még nem lettek végigpróbálva. Az 1.0.0

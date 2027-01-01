@@ -1,0 +1,38 @@
+{
+ "10": {
+  "balances": {
+   "Euró": 168.55,
+   "Folyószámla": 367654.33,
+   "Készpénz": 25000.5
+  },
+  "schedules": 1,
+  "tx": 4
+ },
+ "3": {
+  "balances": {
+   "Euró": 168.55,
+   "Folyószámla": 367654.33,
+   "Készpénz": 25000.5
+  },
+  "schedules": 1,
+  "tx": 4
+ },
+ "5": {
+  "balances": {
+   "Euró": 168.55,
+   "Folyószámla": 367654.33,
+   "Készpénz": 25000.5
+  },
+  "schedules": 1,
+  "tx": 4
+ },
+ "7": {
+  "balances": {
+   "Euró": 168.55,
+   "Folyószámla": 367654.33,
+   "Készpénz": 25000.5
+  },
+  "schedules": 1,
+  "tx": 4
+ }
+}

@@ -82,14 +82,11 @@ class Documents:
         stored = f"{digest[:16]}_{doc_id}.{ext}"
         os.makedirs(self._docs_dir(), exist_ok=True)
         path = self._doc_path(stored)
-        try:
-            with open(path, "wb") as handle:
-                handle.write(data)
-            self._conn.execute("UPDATE documents SET stored=? WHERE id=?", (stored, doc_id))
-        except Exception:
-            if os.path.exists(path):
-                os.remove(path)
-            raise
+        # Ha a művelet bármi miatt visszagördül (akár a véglegesítéskor), a fájl sem maradhat meg.
+        self._on_rollback.append(lambda: os.path.exists(path) and os.remove(path))
+        with open(path, "wb") as handle:
+            handle.write(data)
+        self._conn.execute("UPDATE documents SET stored=? WHERE id=?", (stored, doc_id))
         return {"id": doc_id, "name": shown, "mime": mime, "size": len(data)}
 
     def _doc_get(self, id: int) -> dict[str, Any]:
@@ -111,18 +108,31 @@ class Documents:
             raise ValidationError("A dokumentum nem található.")
         self._conn.execute("DELETE FROM documents WHERE id=?", (int(id),))
         path = self._doc_path(r["stored"]) if r["stored"] else None
-        if path and os.path.isfile(path):
-            os.remove(path)
+        if path:
+            # A fájl csak a sikeres véglegesítés után törlődik: visszagördülésnél a rekord és a fájl is megmarad.
+            self._on_commit.append(lambda: os.path.isfile(path) and os.remove(path))
         return {"ok": True, "name": r["name"]}
 
     def _doc_orphans(self) -> dict[str, Any]:
         """Törölt bizonylatok megmaradt dokumentumai (a bizonylat visszahozásakor újra hozzá kapcsolódnak)."""
         rows = self._q("SELECT * FROM documents WHERE tx_id IS NULL ORDER BY id")
-        return {"count": len(rows), "size": sum(r["size"] for r in rows), "items": [self._doc_row(r) for r in rows]}
+        return {"count": len(rows), "size": sum(r["size"] for r in rows), "items": [self._doc_row(r) for r in rows],
+                "stray": len(self._doc_stray_files())}
 
     def _doc_purge_orphans(self) -> dict[str, Any]:
         """A törölt bizonylatok dokumentumainak végleges törlése."""
         rows = self._q("SELECT id FROM documents WHERE tx_id IS NULL")
         for r in rows:
             self._doc_delete(r["id"])
-        return {"deleted": len(rows), "name": f"{len(rows)} dokumentum"}
+        stray = self._doc_stray_files()
+        for name in stray:
+            self._on_commit.append(lambda p=os.path.join(self._docs_dir(), name): os.path.isfile(p) and os.remove(p))
+        return {"deleted": len(rows), "stray": len(stray), "name": f"{len(rows)} dokumentum"}
+
+    def _doc_stray_files(self) -> list[str]:
+        """A tárolómappa saját elnevezésű fájljai, amelyekhez nincs rekord (pl. régebbi mentés visszaállítása után)."""
+        folder = self._docs_dir()
+        if not os.path.isdir(folder):
+            return []
+        known = {r["stored"] for r in self._q("SELECT stored FROM documents")}
+        return sorted(n for n in os.listdir(folder) if n not in known and re.fullmatch(r"[0-9a-f]{16}_\d+\.[a-z0-9]{2,5}", n))

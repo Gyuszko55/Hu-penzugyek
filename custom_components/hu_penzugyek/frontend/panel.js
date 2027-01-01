@@ -488,7 +488,7 @@ class HuPenzugyekPanel extends HTMLElement {
       d.batches = await this._api("bank_batches", { limit: 5 });
       d.orphans = await this._api("doc_orphans");
       d.sched = await this._api("schedule_list");
-      d.health = await this._api("health");
+      d.health = await this._api("health", { deep: true });
     } else if (this._view === "reports") {
       const r = this._rep;
       const [from, to] = r.period === "custom" ? [r.date_from, r.date_to] : periodRange(r.period);
@@ -1305,11 +1305,16 @@ class HuPenzugyekPanel extends HTMLElement {
       )
       .join("");
     const o = this._data.orphans;
-    const orphans = o && o.count
+    const stray = o && o.stray
+      ? `<div class="row"><div class="grow"><div class="t">Bejegyzés nélküli fájlok a dokumentumtárolóban: ${o.stray} db</div>
+          <div class="s">Megszakadt feltöltésből vagy régebbi mentés visszaállításából maradhattak. Egyik bizonylathoz sem tartoznak, törölhetők.</div></div>
+          <button class="btn" data-act="doc-purge" data-n="${o.count}" data-stray="${o.stray}">Törlés</button></div>`
+      : "";
+    const orphans = (o && o.count
       ? `<div class="row"><div class="grow"><div class="t">Törölt bizonylatok csatolmányai: ${o.count} db (${size(o.size)})</div>
           <div class="s">Megmaradnak, hogy a bizonylat visszahozásakor újra hozzá kerüljenek. Ha már biztosan nem kellenek, véglegesen törölhetők.</div></div>
-          <button class="btn" data-act="doc-purge" data-n="${o.count}">Törlés</button></div>`
-      : "";
+          <button class="btn" data-act="doc-purge" data-n="${o.count}" data-stray="${o.stray || 0}">Törlés</button></div>`
+      : "") + stray;
     return `<div class="card"><div style="display:flex;align-items:center;gap:8px"><h2 class="grow" style="margin:0">Adatbiztonság</h2>
         <button class="btn primary" data-act="bk-create">Mentés most</button></div>
       ${health}
@@ -1865,7 +1870,11 @@ class HuPenzugyekPanel extends HTMLElement {
     const missing = rep.missing_rates.length
       ? ` <span class="warn">Árfolyam híján kimaradt: ${esc(rep.missing_rates.join(", "))}.</span>`
       : "";
-    return `<div class="s">Minden pénznem ${esc(rep.currency)}-ra váltva, a tétel napján érvényes árfolyamon.${missing}</div>`;
+    const early = (rep.estimated_rates || [])
+      .map((e) => `${e.count} ${esc(e.currency)} bizonylat régebbi a legelső ismert árfolyamnál (${this._fmtDate(e.first_rate)}), ezek azzal számolnak`)
+      .join("; ");
+    const estimated = early ? ` <span class="warn">Becslés: ${early}. Pontosításhoz vegyél fel korábbi árfolyamot.</span>` : "";
+    return `<div class="s">Minden pénznem ${esc(rep.currency)}-ra váltva, a tétel napján érvényes árfolyamon.${missing}${estimated}</div>`;
   }
 
   _reportMonthly(rep) {
@@ -3391,13 +3400,13 @@ class HuPenzugyekPanel extends HTMLElement {
         this._dlg = {
           type: "simple",
           title: "Véglegesen törlöd a csatolmányokat?",
-          text: `A törölt bizonylatokhoz tartozó ${el.dataset.n} dokumentum fájlja véglegesen törlődik; ezután a bizonylatok visszahozásakor már nem kerülnek vissza.`,
+          text: `A törölt bizonylatokhoz tartozó ${el.dataset.n} dokumentum és a bejegyzés nélküli ${el.dataset.stray || 0} fájl véglegesen törlődik; ezután a bizonylatok visszahozásakor a csatolmányok már nem kerülnek vissza.`,
           saveLabel: "Végleges törlés",
           danger: true,
           v: {},
           onSave: async () => {
             const res = await this._api("doc_purge_orphans", {});
-            this._notice = `${res.deleted} dokumentum törölve.`;
+            this._notice = `${res.deleted} dokumentum és ${res.stray || 0} bejegyzés nélküli fájl törölve.`;
           },
         };
         this._render();

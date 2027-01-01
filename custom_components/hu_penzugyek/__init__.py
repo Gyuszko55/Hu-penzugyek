@@ -44,7 +44,8 @@ SERVICE_ADD = "add_transaction"
 SERVICE_ADD_SCHEMA = vol.Schema(
     {
         vol.Required("account"): cv.string,
-        vol.Required("amount"): vol.Coerce(float),
+        # Számként vagy szövegként is jöhet ("1240,50"); az ellenőrzést és a kerekítést a pénzügyi motor végzi.
+        vol.Required("amount"): vol.Any(int, float, str),
         vol.Optional("kind", default="expense"): vol.In(["expense", "income"]),
         vol.Optional("partner"): cv.string,
         vol.Optional("category"): cv.string,

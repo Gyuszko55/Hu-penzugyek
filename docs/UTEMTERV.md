@@ -23,6 +23,7 @@ Alapelvek:
 | 0.21.0 | Vagyon: eszközök, kötelezettségek, dátumozott értékelések, nettó vagyon havi alakulása, szenzor | kész |
 | 0.22.0 | Dokumentumok (fénykép, PDF) csatolása bizonylathoz, tartalom szerinti típusellenőrzéssel | kész |
 | 0.23.0 | Kiadásjelölt: feltöltési méretkorlát a Home Assistant üzenethatárához igazítva, rendszergazdai védelem a visszaállításra és az importálásra, az integráció saját kódjának tesztje helyettesítő Home Assistanttal, teljes körút-teszt, próbalista | kész |
+| 0.23.1 | Külső átvilágítás nyomán: a változásnapló a művelet része (hiba esetén a művelet sem történik meg), a dokumentumfájlok az adatbázis-tranzakció sorsát követik, bővebb épségellenőrzés, becsült árfolyam jelzése, régi kiadások adatbázisainak frissítési tesztje | kész |
 | 1.0.0 | Stabil, dokumentált kiadás – feltétele a valódi Home Assistantban végzett próba ([próbalista](PROBA.md)) | a próbára vár |
 
 ## Tudatos döntések, eltérések az eredeti javaslattól
@@ -36,7 +37,11 @@ Alapelvek:
   az eszközök és kötelezettségek értéke külön, dátumozott értékelésként tárolódik, mert az értékváltozás
   nem pénzmozgás. Második nyilvántartás csak eltérési kockázatot hozna.
 - **Törlés helyett sztornó nem kötelező.** Személyes nyilvántartásban a hibás bizonylat javítása és
-  törlése megmarad; a visszakövethetőséget a változásnapló adja majd (0.18.0).
+  törlése megmarad; a visszakövethetőséget a változásnapló adja. A naplóbejegyzés a művelettel egy
+  tranzakcióban készül: ha a napló nem írható, a módosítás sem történik meg (0.23.1).
+- **Az első árfolyamnál régebbi devizás tétel nem marad ki az összesítésből.** A legkorábbi ismert
+  árfolyammal számol, és a kimutatás „Becslés"-ként jelzi. A kihagyás pontosabbnak látszana, de a
+  költés eltűnne a kimutatásból – egy háztartási nyilvántartásban ez a nagyobb hiba.
 - **A megjelenített összegek lebegőpontos számok** (a felület felé), de számolás és tárolás csak egész
   századrészekkel történik.
 - **A tesztek a tároló gyökerében vannak** (`tests/`), nem az integráció mappájában, hogy a HACS ne

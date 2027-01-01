@@ -1,11 +1,11 @@
 # Próbalista az 1.0.0 előtt
 
-Ezeket csak valódi Home Assistantban lehet kipróbálni. Ha mind rendben van, a 0.23.0 változtatás nélkül
+Ezeket csak valódi Home Assistantban lehet kipróbálni. Ha mind rendben van, a 0.23.1 változtatás nélkül
 lehet 1.0.0. Ami nem megy, azt elég a pont számával jelezni.
 
 Előtte: **Beállítások → Rendszer → Biztonsági mentések** alatt készíts egy Home Assistant-mentést.
 
-1. **Frissítés.** HACS-ben frissítés 0.23.0-ra, újraindítás. A panel megnyílik, a számlák egyenlege
+1. **Frissítés.** HACS-ben frissítés 0.23.1-re, újraindítás. A panel megnyílik, a számlák egyenlege
    ugyanaz, mint előtte. A Törzsadatok → Adatbiztonság kártyán megjelent egy „frissítés" okú mentés.
 2. **Napló.** Beállítások → Rendszer → Naplók: nincs `hu_penzugyek` hibaüzenet az indulás után.
 3. **Épség.** Törzsadatok → Adatbiztonság → Ellenőrzés: „rendben".
