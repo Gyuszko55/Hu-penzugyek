@@ -14,7 +14,9 @@
 - **Javítás:** képtelenül nagy összeg (pl. `1e400`) belső hiba helyett érthető hibaüzenetet ad.
 - **Szolgáltatás:** az `add_transaction` összege szövegként is megadható; nincs előzetes
   lebegőpontos átalakítás.
-- **Tesztek:** a 0.3.0, 0.5.0, 0.6.0 és 0.8.0 kiadás kódjával írt adatbázisok frissítése.
+- **Tesztek:** a 0.3.0, 0.5.0, 0.6.0 és 0.8.0 kiadás kódjával írt adatbázisok frissítése; hónapvégi
+  és szökőévi ismétlődés; megosztott devizás bizonylat kerekítése.
+- **Licenc:** CC BY-NC-SA 4.0 (`LICENSE`).
 
 ## 0.23.0 – kiadásjelölt
 
