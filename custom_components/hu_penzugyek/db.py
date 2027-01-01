@@ -21,11 +21,13 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 KINDS = ("expense", "income", "transfer")
 FREQS = ("once", "daily", "weekly", "monthly", "yearly")
 ACCOUNT_TYPES = ("bank", "cash", "card", "credit", "savings", "other")
+# A bizonylat fizetési állapota (a Financisto szerint): függőben, nem egyeztetett, elszámolva, egyeztetve.
+TX_STATUSES = ("PN", "UR", "CL", "RC")
 SETTING_KEYS = ("rezsi_home",)  # a Rezsikövető figyelembe vett háztartása (entry_id); hiányában mind
 MASTER_TABLES = ("partners", "cost_centers", "categories", "locations")
 PATH_SEP = " › "
@@ -130,7 +132,8 @@ CREATE TABLE IF NOT EXISTS transactions (
     created_at TEXT NOT NULL,
     location_id INTEGER REFERENCES locations(id),
     to_amount INTEGER,
-    time TEXT NOT NULL DEFAULT ''
+    time TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'UR'
 );
 CREATE TABLE IF NOT EXISTS lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -345,6 +348,7 @@ class Database:
             ("accounts", "credit_limit", "INTEGER NOT NULL DEFAULT 0"),
             ("accounts", "info", "TEXT NOT NULL DEFAULT ''"),
             ("transactions", "time", "TEXT NOT NULL DEFAULT ''"),
+            ("transactions", "status", "TEXT NOT NULL DEFAULT 'UR'"),
         ):
             have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             if column not in have:
@@ -659,7 +663,15 @@ class Database:
             "amount": amount,
             "note": (data.get("note") or "").strip(),
             "time": self._norm_time(data.get("time")),
+            "status": self._norm_status(data.get("status")),
         }
+
+    @staticmethod
+    def _norm_status(value: Any) -> str:
+        status = str(value or "UR").strip().upper()
+        if status not in TX_STATUSES:
+            raise ValidationError("Érvénytelen fizetési állapot.")
+        return status
 
     @staticmethod
     def _norm_time(value: Any) -> str:
@@ -738,6 +750,7 @@ class Database:
                 "amount": _from_minor(r["amount"]),
                 "note": r["note"],
                 "time": r["time"],
+                "status": r["status"],
                 "schedule_id": r["schedule_id"],
                 "balance": None,
                 "to_balance": None,
@@ -867,13 +880,14 @@ class Database:
             head["amount"],
             head["note"],
             head.get("time") or "",
+            head.get("status") or "UR",
         )
         if tx_id:
             if not self._one("SELECT 1 FROM transactions WHERE id=?", (tx_id,)):
                 raise ValidationError("A bizonylat nem található.")
             self._conn.execute(
                 """UPDATE transactions SET date=?, kind=?, account_id=?, to_account_id=?,
-                   to_amount=?, partner_id=?, location_id=?, amount=?, note=?, time=?
+                   to_amount=?, partner_id=?, location_id=?, amount=?, note=?, time=?, status=?
                    WHERE id=?""",
                 (*values, tx_id),
             )
@@ -882,8 +896,8 @@ class Database:
             tx_id = self._conn.execute(
                 """INSERT INTO transactions
                    (date, kind, account_id, to_account_id, to_amount, partner_id, location_id,
-                    amount, note, time, schedule_id, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    amount, note, time, status, schedule_id, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (*values, schedule_id, datetime.now().isoformat(timespec="seconds")),
             ).lastrowid
         self._conn.executemany(
@@ -2301,6 +2315,7 @@ class Database:
             else:
                 lines = make_lines(tx, 1 if head["kind"] == "income" else -1, head["amount"])
             head["time"] = datetime.fromtimestamp(int(tx["datetime"]) / 1000, zone).strftime("%H:%M")
+            head["status"] = tx.get("status") if tx.get("status") in TX_STATUSES else "UR"
             self._tx_write(head, lines, to_date(tx["datetime"]))
             stats["transactions"] += 1
             stats["lines"] += len(lines)

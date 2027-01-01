@@ -51,6 +51,13 @@ const VIEWS = {
   master: "Törzsadatok",
 };
 const NONE = "(nincs megadva)";
+// Fizetési állapot a Financisto szerint; a listában a sor bal szélén színes sáv jelzi.
+const STATUS = {
+  UR: "○ Nem egyeztetett",
+  PN: "… Függőben",
+  CL: "✓ Elszámolva",
+  RC: "✓✓ Egyeztetve",
+};
 
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
@@ -161,6 +168,12 @@ const STYLE = `
   .warn-bg { background:var(--warning-color, #ffa600); }
   .over-bg { background:var(--error-color, #db4437); }
   .checks { max-height:240px; overflow:auto; border:1px solid var(--divider-color); border-radius:8px; padding:8px; display:grid; gap:8px; }
+  .st { border-left:4px solid transparent; padding-left:8px; }
+  .st-UR { border-left-color:var(--divider-color); }
+  .st-PN { border-left-color:var(--warning-color, #ffa600); }
+  .st-CL { border-left-color:var(--primary-color); }
+  .st-RC { border-left-color:var(--success-color, #43a047); }
+  .grid3 { display:grid; grid-template-columns:1.25fr 1.2fr .85fr; gap:8px; }
   .c-cc { color:#b26a00; }
   .c-par { color:var(--primary-color); }
   .c-loc { color:#2e7d32; }
@@ -485,7 +498,7 @@ class HuPenzugyekPanel extends HTMLElement {
     const cls = tx.kind === "income" ? "pos" : tx.kind === "expense" ? "neg" : "";
     const sign = tx.kind === "expense" ? "−" : tx.kind === "income" ? "+" : "";
     const fx = tx.to_amount ? ` → ${this._money(tx.to_amount, tx.to_currency)}` : "";
-    return `<div class="row click" data-act="tx-edit" data-id="${tx.id}">
+    return `<div class="row click st st-${STATUS[tx.status] ? tx.status : "UR"}" data-act="tx-edit" data-id="${tx.id}" title="${esc((STATUS[tx.status] || STATUS.UR).replace(/^\S+ /, ""))}">
       <div class="grow"><div class="s t">${top}</div><div class="t">${main}</div><div class="s t">${esc(sub)}</div></div>
       <div class="amt"><div class="${cls}">${sign}${this._money(tx.amount, tx.currency)}${fx}</div>
         <div class="s">${bal}</div></div></div>`;
@@ -1208,8 +1221,15 @@ class HuPenzugyekPanel extends HTMLElement {
            <label>Köz (pl. 2 = kéthavonta)<input type="number" min="1" data-f="interval_n" value="${esc(v.interval_n)}"></label>
            <label>Utolsó nap (nem kötelező)<input type="date" data-f="end_date" value="${esc(v.end_date)}"></label>
          </div>`
-      : `<div class="grid2"><label>Dátum<input type="date" data-f="date" value="${esc(v.date)}"></label>
-           <label>Időpont<input type="time" data-f="time" value="${esc(v.time)}"></label></div>`;
+      : "";
+    // A bizonylat fejléce a Financisto szerint: fizetési állapot, dátum, időpont.
+    const header = sched
+      ? ""
+      : `<div class="grid3">
+           <label>Állapot<select data-f="status">${this._mapOptions(STATUS, v.status)}</select></label>
+           <label>Dátum<input type="date" data-f="date" value="${esc(v.date)}"></label>
+           <label>Időpont<input type="time" data-f="time" value="${esc(v.time)}"></label>
+         </div>`;
     const second = transfer
       ? `<label>Célszámla<select data-f="to_account_id" data-rr="1">${this._options(b.accounts, v.to_account_id, "Válassz…")}</select></label>`
       : `<label>Partner<input type="text" data-f="partner_name" list="partners" value="${esc(v.partner_name)}" placeholder="új név is beírható">
@@ -1247,7 +1267,7 @@ class HuPenzugyekPanel extends HTMLElement {
     const active = sched
       ? `<label class="check"><input type="checkbox" data-f="active" ${v.active ? "checked" : ""}> Aktív</label>`
       : "";
-    return `<label>Típus<select data-f="kind" data-rr="1">${this._mapOptions(KIND, v.kind)}</select></label>
+    return `${header}<label>Típus<select data-f="kind" data-rr="1">${this._mapOptions(KIND, v.kind)}</select></label>
       ${dateFields}
       <div class="grid2">
         <label>${transfer ? "Forrásszámla" : "Számla"}<select data-f="account_id" data-rr="1">${this._options(b.accounts, v.account_id, "Válassz…")}</select></label>
@@ -1286,6 +1306,7 @@ class HuPenzugyekPanel extends HTMLElement {
       note: s.note || "",
       name: s.name || "",
       time: s.time !== undefined ? s.time : nowTime(),
+      status: STATUS[s.status] ? s.status : "UR",
       freq: s.freq || "monthly",
       interval_n: s.interval_n || 1,
       next_due: s.next_due || today(),
@@ -1334,6 +1355,7 @@ class HuPenzugyekPanel extends HTMLElement {
       amount: num(v.amount),
       note: v.note,
       time: d.mode === "sched" ? "" : v.time || "",
+      status: v.status || "UR",
       lines: d.lines.map((l) => ({
         category_id: idOrNull(l.category_id),
         cost_center_id: idOrNull(l.cost_center_id),
