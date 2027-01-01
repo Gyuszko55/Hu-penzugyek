@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.21.0 (kísérleti változat)
+Verzió: 0.22.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -213,6 +213,19 @@ mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
   napra számítanak. A Rezsikövető ki nem fizetett számlái is beleszámítanak, ha már ismert, melyik
   számláról szoktad fizetni őket (ez az első könyvelésükkor jegyződik meg).
 
+## Csatolmányok
+
+A bizonylat űrlapjának alján fénykép (a telefon kamerájával) vagy fájl csatolható: blokk, számla, garancia.
+
+- **Típusok:** kép (JPEG, PNG, GIF, WebP, HEIC) és PDF, fájlonként legfeljebb 3 MB, bizonylatonként 10 darab.
+  A típust a fájl tartalma dönti el, nem a neve. A fényképet a panel feltöltés előtt lekicsinyíti.
+- **Hol vannak:** a `config/hu_penzugyek_docs` mappában; az adatbázis a nevüket, méretüket és
+  ujjlenyomatukat őrzi, megnyitáskor ellenőrzi, hogy a fájl nem változott-e. A Pénzügyek saját mentései
+  ezeket a fájlokat **nem** tartalmazzák – a Home Assistant teljes mentése igen.
+- **A listában** gemkapocs jelzi, ha egy bizonylatnak van csatolmánya.
+- **Törölt bizonylat:** a csatolmányai megmaradnak, és a bizonylat visszahozásakor (Változásnapló) újra
+  hozzá kerülnek. Ha már nem kellenek, a Törzsadatok fül Adatbiztonság kártyáján véglegesen törölhetők.
+
 ## Vagyon
 
 A Vagyon fülön a **nettó vagyon** látszik: a számlák egyenlege + az eszközök értéke − a kötelezettségek,
@@ -314,7 +327,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.21.0)
+## Ismert korlátok (0.22.0)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

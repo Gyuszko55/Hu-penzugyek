@@ -39,6 +39,9 @@ AUDITED: dict[str, tuple[str, str, str]] = {
     "wealth_delete": ("wealth", "delete", "Vagyontétel törölve"),
     "wealth_value_save": ("wealth", "value", "Vagyontétel értékelve"),
     "wealth_value_delete": ("wealth", "value_delete", "Értékelés törölve"),
+    "doc_add": ("document", "create", "Dokumentum csatolva"),
+    "doc_delete": ("document", "delete", "Dokumentum törölve"),
+    "doc_purge_orphans": ("document", "delete", "Törölt bizonylatok dokumentumai törölve"),
     "rate_save": ("rate", "save", "Árfolyam"),
     "rate_delete": ("rate", "delete", "Árfolyam törölve"),
     "setting_save": ("setting", "update", "Beállítás módosítva"),
@@ -47,7 +50,7 @@ AUDITED: dict[str, tuple[str, str, str]] = {
     "bank_undo": ("database", "undo", "Banki importálás visszavonva"),
     "backup_restore": ("database", "restore", "Visszaállítás mentésből"),
 }
-_TABLES = {"account": "accounts", "schedule": "schedules", "budget": "budgets", "rate": "rates", "goal": "goals", "wealth": "wealth_items"}
+_TABLES = {"account": "accounts", "schedule": "schedules", "budget": "budgets", "rate": "rates", "goal": "goals", "wealth": "wealth_items", "document": "documents"}
 _MASTER_LABEL = {"partners": "Partner", "categories": "Kategória", "cost_centers": "Költséghely", "locations": "Hely"}
 _KIND = {"expense": "kiadás", "income": "bevétel", "transfer": "átvezetés"}
 _MONEY_FIELDS = ("amount", "opening_balance", "credit_limit", "to_amount", "orig_amount", "target", "saved")
@@ -151,6 +154,8 @@ class Audit:
             summary = str(name or "")
             ident = new_id or ident
             after = {k: v for k, v in (source_data if isinstance(source_data, dict) else {}).items() if k not in ("data_b64", "rows")} or None
+            if entity == "document":
+                summary = str(params.get("name") or (isinstance(result, dict) and result.get("name")) or (before or {}).get("name") or "")
         self._conn.execute(
             "INSERT INTO audit_log (at, entity, entity_id, action, label, summary, old_data, new_data, source)"
             " VALUES (?,?,?,?,?,?,?,?,?)",
@@ -224,5 +229,9 @@ class Audit:
                                        "partner_name", "location_id", "note", "orig_currency", "orig_amount")}
         tx["lines"] = [{k: ln.get(k) for k in ("category_id", "cost_center_id", "amount", "note")} for ln in old.get("lines") or []]
         new_id = self._tx_save(tx)["id"]
+        # A törölt bizonylat megmaradt dokumentumai visszakerülnek hozzá.
+        if old.get("id"):
+            self._conn.execute("UPDATE documents SET tx_id = ? WHERE tx_id IS NULL AND orig_tx_id = ?", (new_id, old["id"]))
+            self._conn.execute("UPDATE documents SET orig_tx_id = ? WHERE tx_id = ?", (new_id, new_id))
         self._conn.execute("UPDATE audit_log SET restored_id = ? WHERE id = ?", (new_id, int(audit_id)))
         return {"id": new_id}

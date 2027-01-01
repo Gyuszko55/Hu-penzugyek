@@ -21,8 +21,8 @@ Alapelvek:
 | 0.19.0 | Költségvetés: áthozott maradvány, megtakarítási célok; cash-flow előrejelzés számlánként, hiányjelzéssel | kész |
 | 0.20.0 | Banki CSV-importálás: formátumfelismerés, előnézet, duplikációszűrés, partnerfelismerés, visszavonás (külön szabályszerkesztő még nincs) | kész |
 | 0.21.0 | Vagyon: eszközök, kötelezettségek, dátumozott értékelések, nettó vagyon havi alakulása, szenzor | kész |
-| 0.22.0 | Dokumentumok csatolása bizonylathoz | következik |
-| 1.0.0 | Stabil, dokumentált kiadás | tervezett |
+| 0.22.0 | Dokumentumok (fénykép, PDF) csatolása bizonylathoz, tartalom szerinti típusellenőrzéssel | kész |
+| 1.0.0 | Stabil, dokumentált kiadás – feltétele a valódi Home Assistantban végzett próba | következik |
 
 ## Tudatos döntések, eltérések az eredeti javaslattól
 

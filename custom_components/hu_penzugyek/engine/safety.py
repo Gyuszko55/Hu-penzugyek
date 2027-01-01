@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import os
 import sqlite3
 from typing import Any
 
@@ -70,6 +71,10 @@ class Safety:
             count = self._one(sql)[0]
             if count:
                 problems.append(f"{count} {label}.")
+        docs_dir = os.path.join(os.path.dirname(os.path.abspath(self._path)), "hu_penzugyek_docs")
+        lost = sum(1 for r in self._q("SELECT stored FROM documents") if not os.path.isfile(os.path.join(docs_dir, r["stored"])))
+        if lost:
+            problems.append(f"{lost} csatolt dokumentum fájlja hiányzik a tárolóból.")
         counts = {
             name: self._one(f"SELECT COUNT(*) FROM {name}")[0]
             for name in ("accounts", "transactions", "lines", "schedules", "budgets")

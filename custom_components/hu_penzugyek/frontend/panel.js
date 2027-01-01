@@ -217,6 +217,8 @@ const STYLE = `
     background:var(--secondary-background-color, rgba(127,127,127,.18)); color:var(--secondary-text-color); padding:0; }
   .rb svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
   .rb.on { background:var(--primary-color); color:#fff; }
+  label.btn.pick { display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:14px; color:var(--primary-text-color);
+    width:auto; margin:0; border:1px solid var(--divider-color); border-radius:8px; padding:8px 12px; min-height:40px; box-sizing:border-box; }
   .fxh { font-size:12.5px; color:var(--secondary-text-color); text-align:center; }
   .hdr { display:flex; gap:6px; }
   .hbtn { position:relative; display:flex; align-items:center; justify-content:center; min-height:46px; border-radius:8px;
@@ -470,6 +472,7 @@ class HuPenzugyekPanel extends HTMLElement {
       d.backups = (await this._api("backup_list")).items;
       d.audit = await this._api("audit_list", { limit: this._auditLimit || 20 });
       d.batches = await this._api("bank_batches", { limit: 5 });
+      d.orphans = await this._api("doc_orphans");
       d.health = await this._api("health");
     } else if (this._view === "reports") {
       const r = this._rep;
@@ -699,8 +702,12 @@ class HuPenzugyekPanel extends HTMLElement {
     const shown = tx.orig_amount
       ? `${sign}${this._money(tx.orig_amount, tx.orig_currency)} (${sign}${this._money(tx.amount, tx.currency)})`
       : `${sign}${this._money(tx.amount, tx.currency)}`;
+    // Gemkapocs, ha a bizonylathoz dokumentum van csatolva.
+    const clip = tx.doc_count
+      ? ` <svg viewBox="0 0 24 24" width="14" height="14" role="img" aria-label="${tx.doc_count} csatolmány" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;vertical-align:-2px"><title>${tx.doc_count} csatolmány</title><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg>`
+      : "";
     return `<div class="row click st st-${STATUS[tx.status] ? tx.status : "UR"}" data-act="tx-edit" data-id="${tx.id}" title="${esc((STATUS[tx.status] || STATUS.UR).replace(/^\S+ /, ""))}">
-      <div class="grow"><div class="s t">${top}</div><div class="t">${main}</div><div class="s t">${esc(sub)}</div></div>
+      <div class="grow"><div class="s t">${top}</div><div class="t">${main}</div><div class="s t">${esc(sub)}${clip}</div></div>
       <div class="amt"><div class="${cls}">${shown}${fx}</div>
         <div class="s">${bal}</div></div></div>`;
   }
@@ -1278,12 +1285,19 @@ class HuPenzugyekPanel extends HTMLElement {
           <button class="btn" data-act="bk-restore" data-name="${esc(b.name)}" data-when="${esc(b.created.replace("T", " "))}">Visszaállítás</button></div>`
       )
       .join("");
+    const o = this._data.orphans;
+    const orphans = o && o.count
+      ? `<div class="row"><div class="grow"><div class="t">Törölt bizonylatok csatolmányai: ${o.count} db (${size(o.size)})</div>
+          <div class="s">Megmaradnak, hogy a bizonylat visszahozásakor újra hozzá kerüljenek. Ha már biztosan nem kellenek, véglegesen törölhetők.</div></div>
+          <button class="btn" data-act="doc-purge" data-n="${o.count}">Törlés</button></div>`
+      : "";
     return `<div class="card"><div style="display:flex;align-items:center;gap:8px"><h2 class="grow" style="margin:0">Adatbiztonság</h2>
         <button class="btn primary" data-act="bk-create">Mentés most</button></div>
       ${health}
       <div class="s" style="margin-top:8px">Mentés magától is készül: naponta egyszer, verziófrissítés előtt, Financisto-importálás előtt és visszaállítás előtt.
-        A fájlok a Home Assistant <code>config/hu_penzugyek_backups</code> mappájában vannak.</div>
-      ${rows || `<div class="empty">Még nincs mentés.</div>`}</div>`;
+        A fájlok a Home Assistant <code>config/hu_penzugyek_backups</code> mappájában vannak. A csatolt dokumentumok külön mappában
+        (<code>config/hu_penzugyek_docs</code>) vannak, ezekről a Home Assistant saját mentése gondoskodik.</div>
+      ${rows || `<div class="empty">Még nincs mentés.</div>`}${orphans}</div>`;
   }
 
   // Változásnapló: ki, mikor, mit rögzített, módosított vagy törölt; a törölt bizonylat visszahozható.
@@ -2169,7 +2183,7 @@ class HuPenzugyekPanel extends HTMLElement {
     const active = sched
       ? `<label class="check"><input type="checkbox" data-f="active" ${v.active ? "checked" : ""}> Aktív</label>`
       : "";
-    return `${header}${dateFields}${rows.join("")}${active}${this._extNote(d)}`;
+    return `${header}${dateFields}${rows.join("")}${active}${sched ? "" : this._docSection(d)}${this._extNote(d)}`;
   }
 
   // Új bizonylatnál a partner legutóbbi kategóriája, költséghelye és helye kerül az üres mezőkbe.
@@ -2308,6 +2322,12 @@ class HuPenzugyekPanel extends HTMLElement {
         let title = "";
         let body = "";
         let ok = "Rendben";
+        if (sub.type === "doc") {
+          return `<div class="overlay" style="z-index:${30 + i}"><div class="dlg"><h2>${esc(sub.name)}</h2>
+            <img src="${sub.url}" alt="${esc(sub.name)}" style="max-width:100%;max-height:64vh;object-fit:contain;display:block;margin:0 auto">
+            <div class="actions"><a class="btn" href="${sub.url}" download="${esc(sub.name)}">Letöltés</a>
+              <button class="btn primary" data-act="sub-cancel">Bezár</button></div></div></div>`;
+        }
         if (sub.type === "add") {
           title = { partners: "Új partner", categories: "Új kategória", locations: "Új hely", cost_centers: "Új költséghely" }[sub.table];
           ok = "Hozzáadás";
@@ -2526,9 +2546,114 @@ class HuPenzugyekPanel extends HTMLElement {
         : null,
       deleteText: sched
         ? "Az ütemezés törlődik. A már kifizetett bizonylatok megmaradnak."
-        : "A bizonylat véglegesen törlődik.",
+        : "A bizonylat törlődik. Ha mégis kell, a Törzsadatok fül Változásnaplójából visszahozható.",
+      docs: [],
+      pending: [],
     };
     this._render();
+    if (!sched && v.id) this._docLoad();
+  }
+
+  // ------------------------------------------------ csatolt dokumentumok
+  async _docLoad() {
+    const d = this._dlg;
+    try {
+      const docs = await this._api("doc_list", { tx_id: d.v.id });
+      if (this._dlg !== d) return;
+      d.docs = docs;
+      this._render();
+    } catch (err) {
+      // a csatolmánylista hiánya nem akadályozza a bizonylat szerkesztését
+    }
+  }
+
+  _docSection(d) {
+    const size = (n) => (n >= 1048576 ? `${this._fxText(n / 1048576, 1)} MB` : `${Math.max(1, Math.round(n / 1024))} kB`);
+    const clip = '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>';
+    const saved = (d.docs || [])
+      .map(
+        (x) => `<div class="row"><div class="grow click" data-act="doc-open" data-id="${x.id}"><div class="t">${esc(x.name)}</div>
+            <div class="s">${x.missing ? `<span class="neg">a fájl hiányzik</span>` : `${x.image ? "kép" : "PDF"} · ${size(x.size)}`}</div></div>
+          <button type="button" class="ib minus" data-act="doc-del" data-id="${x.id}" title="Csatolmány törlése" aria-label="Csatolmány törlése"><svg viewBox="0 0 24 24" aria-hidden="true">${IB.minus}</svg></button></div>`
+      )
+      .join("");
+    const queued = (d.pending || [])
+      .map(
+        (x, i) => `<div class="row"><div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${size(x.size)} · mentéskor kerül fel</div></div>
+          <button type="button" class="ib minus" data-act="doc-unqueue" data-i="${i}" title="Mégsem csatolom" aria-label="Mégsem csatolom"><svg viewBox="0 0 24 24" aria-hidden="true">${IB.minus}</svg></button></div>`
+      )
+      .join("");
+    return `<div class="frow"><div class="grow"><div class="flabel">Csatolmányok (blokk, számla)</div>
+        <div style="display:flex;gap:8px;padding:6px 0;flex-wrap:wrap">
+          <label class="btn pick"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:2;vertical-align:-4px"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+            Fénykép<input type="file" data-doc="1" accept="image/*" capture="environment" hidden></label>
+          <label class="btn pick"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;vertical-align:-4px">${clip}</svg>
+            Fájl<input type="file" data-doc="1" accept="image/*,application/pdf" multiple hidden></label>
+        </div>${saved}${queued}</div></div>`;
+  }
+
+  // A fényképet feltöltés előtt lekicsinyítjük: egy blokk fotója így néhány száz kilobájt marad.
+  async _docPrepare(file) {
+    let blob = file;
+    let name = file.name || "dokumentum";
+    if (/^image\/(jpeg|png|webp)$/.test(file.type || "") && typeof createImageBitmap === "function") {
+      try {
+        // Ha a böngésző nem végez a kép beolvasásával, nem várunk rá: az eredeti fájl megy fel.
+        const bitmap = await Promise.race([
+          createImageBitmap(file),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("időtúllépés")), 5000)),
+        ]);
+        const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(bitmap.width * scale);
+        canvas.height = Math.round(bitmap.height * scale);
+        canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const small = await Promise.race([
+          new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82)),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("időtúllépés")), 5000)),
+        ]);
+        if (small && (small.size < file.size || scale < 1)) {
+          blob = small;
+          name = name.replace(/\.[^.]*$/, "") + ".jpg";
+        }
+      } catch (err) {
+        blob = file; // ha a kicsinyítés nem megy, az eredeti megy fel
+      }
+    }
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (bytes.length > 3 * 1024 * 1024) throw new Error(`A(z) ${name} túl nagy (legfeljebb 3 MB csatolható).`);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return { name, data_b64: btoa(bin), size: bytes.length };
+  }
+
+  async _docAttach(files) {
+    const d = this._dlg;
+    for (const file of files) {
+      const doc = await this._docPrepare(file);
+      if (this._dlg !== d) return;
+      if (d.v.id) await this._api("doc_add", { tx_id: d.v.id, name: doc.name, data_b64: doc.data_b64 });
+      else d.pending.push(doc); // új bizonylatnál mentés után kerül fel
+    }
+    if (d.v.id) d.docs = await this._api("doc_list", { tx_id: d.v.id });
+    this._docsChanged = true;
+    this._render();
+  }
+
+  async _docOpen(id) {
+    const res = await this._api("doc_get", { id });
+    const bytes = Uint8Array.from(atob(res.data_b64), (ch) => ch.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: res.mime }));
+    if (res.mime.startsWith("image/")) {
+      this._subs.push({ type: "doc", url, name: res.name });
+      this._render();
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = res.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   async _saveTx() {
@@ -2570,6 +2695,9 @@ class HuPenzugyekPanel extends HTMLElement {
       payload.date = v.date;
       const saved = await this._api("tx_save", { tx: payload });
       if (d.ext) await this._bookExt(d.ext, saved.id, v.date);
+      // Az új bizonylathoz kiválasztott csatolmányok most, az azonosító ismeretében kerülnek fel.
+      for (const doc of d.pending || []) await this._api("doc_add", { tx_id: saved.id, name: doc.name, data_b64: doc.data_b64 });
+      d.pending = [];
     }
   }
 
@@ -3120,6 +3248,11 @@ class HuPenzugyekPanel extends HTMLElement {
       });
       return;
     }
+    if (el.dataset.doc && this._dlg && this._dlg.type === "tx") {
+      const files = Array.from(el.files || []);
+      if (files.length) this._run(() => this._docAttach(files));
+      return;
+    }
     if (el.dataset.bank === "file") {
       const file = el.files && el.files[0];
       if (file) this._bankRead(file);
@@ -3199,6 +3332,37 @@ class HuPenzugyekPanel extends HTMLElement {
           await this._loadView();
           this._render();
         });
+        break;
+      case "doc-purge":
+        this._afterSave = null;
+        this._dlg = {
+          type: "simple",
+          title: "Véglegesen törlöd a csatolmányokat?",
+          text: `A törölt bizonylatokhoz tartozó ${el.dataset.n} dokumentum fájlja véglegesen törlődik; ezután a bizonylatok visszahozásakor már nem kerülnek vissza.`,
+          saveLabel: "Végleges törlés",
+          danger: true,
+          v: {},
+          onSave: async () => {
+            const res = await this._api("doc_purge_orphans", {});
+            this._notice = `${res.deleted} dokumentum törölve.`;
+          },
+        };
+        this._render();
+        break;
+      case "doc-open":
+        this._run(() => this._docOpen(id));
+        break;
+      case "doc-del":
+        this._run(async () => {
+          await this._api("doc_delete", { id });
+          d.docs = await this._api("doc_list", { tx_id: d.v.id });
+          this._docsChanged = true;
+          this._render();
+        });
+        break;
+      case "doc-unqueue":
+        d.pending.splice(Number(el.dataset.i), 1);
+        this._render();
         break;
       case "bank-map":
         d.showMap = !d.showMap;
@@ -3626,6 +3790,11 @@ class HuPenzugyekPanel extends HTMLElement {
         break;
       case "dlg-close":
         this._dlg = null;
+        if (this._docsChanged) {
+          // Csatolmány változott: a lista gemkapcsa is frissüljön.
+          this._docsChanged = false;
+          this._run(() => this._load());
+        }
         if (this._afterSave) {
           // Megszakított megerősítés vagy halasztás: vissza a részletező ablakba.
           const back = this._afterSave;

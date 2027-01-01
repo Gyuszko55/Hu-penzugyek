@@ -127,7 +127,8 @@ class Transactions:
             f"""
             SELECT t.*, a.name AS account_name, a.currency AS currency,
                    ta.name AS to_account_name, ta.currency AS to_currency,
-                   p.name AS partner_name, lo.name AS location_name
+                   p.name AS partner_name, lo.name AS location_name,
+                   (SELECT COUNT(*) FROM documents d WHERE d.tx_id = t.id) AS doc_count
             FROM transactions t
             JOIN accounts a ON a.id = t.account_id
             LEFT JOIN accounts ta ON ta.id = t.to_account_id
@@ -155,6 +156,7 @@ class Transactions:
                 "partner_id": r["partner_id"],
                 "partner_name": r["partner_name"],
                 "location_id": r["location_id"],
+                "doc_count": r["doc_count"],
                 "location_name": r["location_name"],
                 "amount": _from_minor(r["amount"]),
                 "note": r["note"],

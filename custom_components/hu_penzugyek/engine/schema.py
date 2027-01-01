@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -97,6 +97,18 @@ CREATE TABLE IF NOT EXISTS budget_categories (
     category_id INTEGER NOT NULL REFERENCES categories(id),
     PRIMARY KEY (budget_id, category_id)
 );
+CREATE TABLE IF NOT EXISTS documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tx_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+    orig_tx_id INTEGER,
+    name TEXT NOT NULL,
+    stored TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    created TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_documents_tx ON documents (tx_id);
 CREATE TABLE IF NOT EXISTS wealth_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
