@@ -15,6 +15,7 @@ const ACC_TYPE = {
   bank: "Bankszámla",
   cash: "Készpénz",
   card: "Kártya",
+  credit: "Hitelkártya",
   savings: "Megtakarítás",
   other: "Egyéb",
 };
@@ -58,6 +59,10 @@ const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate(
 const today = () => iso(new Date());
 const num = (s) => parseFloat(String(s ?? "").replace(/\s/g, "").replace(",", ".")) || 0;
 const idOrNull = (v) => (v ? Number(v) : null);
+const nowTime = () => {
+  const d = new Date();
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
 
 function periodRange(period) {
   const now = new Date();
@@ -156,6 +161,11 @@ const STYLE = `
   .warn-bg { background:var(--warning-color, #ffa600); }
   .over-bg { background:var(--error-color, #db4437); }
   .checks { max-height:240px; overflow:auto; border:1px solid var(--divider-color); border-radius:8px; padding:8px; display:grid; gap:8px; }
+  .c-cc { color:#b26a00; }
+  .c-par { color:var(--primary-color); }
+  .c-loc { color:#2e7d32; }
+  :host(.dark) .c-cc { color:#ffb74d; }
+  :host(.dark) .c-loc { color:#81c784; }
   .link { cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; }
   .trow { display:flex; gap:8px; align-items:center; padding:7px 0; border-top:1px solid var(--divider-color); }
   .trow .name { cursor:pointer; }
@@ -270,7 +280,7 @@ class HuPenzugyekPanel extends HTMLElement {
         account_ids: r.account_id ? [Number(r.account_id)] : [],
         currency: this._repCurrency(r.currency),
       };
-      if (r.mode === "statement") {
+      if (r.mode === "statement" || r.mode === "drill") {
         d.statement = await this._api("statement", {
           date_from: from,
           date_to: to,
@@ -427,22 +437,67 @@ class HuPenzugyekPanel extends HTMLElement {
     if (this._dlg && this._dlg.type === "tx") this._updateRemain();
   }
 
+  _fmtDate(date, time) {
+    const [y, m, d] = date.split("-").map(Number);
+    const text = new Date(y, m - 1, d).toLocaleDateString("hu-HU", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      weekday: "short",
+    });
+    return time ? `${text} ${time}` : text;
+  }
+
+  // Bizonylatsor a Financisto mintájára: számla és költséghely felül, középen
+  // kategória, partner, hely és megjegyzés, jobbra az összeg és a számla egyenlege utána.
   _txRow(tx) {
-    const cats = [...new Set(tx.lines.map((l) => (l.category_name || "").split(" › ").pop()).filter(Boolean))];
-    const parts = [tx.date];
-    parts.push(
-      tx.kind === "transfer" ? `${tx.account_name} → ${tx.to_account_name}` : tx.account_name
-    );
-    if (cats.length) parts.push(cats.join(", "));
-    if (tx.location_name) parts.push(tx.location_name);
-    if (tx.lines.length > 1) parts.push(`${tx.lines.length} tétel`);
-    const title = tx.kind === "transfer" ? "Átvezetés" : tx.partner_name || tx.note || KIND[tx.kind];
+    const leaf = (p) => (p || "").split(" › ").pop();
+    const ccs = [...new Set(tx.lines.map((l) => l.cost_center_name).filter(Boolean))];
+    const cats = [...new Set(tx.lines.map((l) => leaf(l.category_name)).filter(Boolean))];
+    const split = tx.lines.length > 1;
+    const has = (v) => v !== null && v !== undefined;
+    let top;
+    let main;
+    let bal = "";
+    if (tx.kind === "transfer") {
+      top = "Átvezetés";
+      main = `<span class="c-cc">${esc(tx.account_name)} » ${esc(tx.to_account_name)}</span>`;
+      if (has(tx.balance) && has(tx.to_balance)) {
+        bal = `${this._money(tx.balance, tx.currency)} » ${this._money(tx.to_balance, tx.to_currency)}`;
+      }
+    } else {
+      top = esc(tx.account_name) + (ccs.length ? ` <span class="c-cc">${esc(ccs.join(", "))}</span>` : "");
+      const head = split ? `[${tx.partner_name || "Felosztás"}…]` : cats[0] || (tx.partner_name ? "" : KIND[tx.kind]);
+      main = `<b>${esc(head)}</b>`;
+      if (!split && tx.partner_name) main += ` <span class="c-par">${esc(tx.partner_name)}</span>`;
+      if (tx.location_name) main += ` <span class="c-loc">${esc(tx.location_name)}</span>`;
+      if (has(tx.balance)) bal = this._money(tx.balance, tx.currency);
+    }
+    if (tx.note) main += ` ${esc(tx.note)}`;
+    const sub = this._fmtDate(tx.date, tx.time) + (split ? ` · ${tx.lines.length} tétel: ${cats.join(", ")}` : "");
     const cls = tx.kind === "income" ? "pos" : tx.kind === "expense" ? "neg" : "";
     const sign = tx.kind === "expense" ? "−" : tx.kind === "income" ? "+" : "";
     const fx = tx.to_amount ? ` → ${this._money(tx.to_amount, tx.to_currency)}` : "";
     return `<div class="row click" data-act="tx-edit" data-id="${tx.id}">
-      <div class="grow"><div class="t">${esc(title)}</div><div class="s">${esc(parts.join(" · "))}</div></div>
-      <div class="amt ${cls}">${sign}${this._money(tx.amount, tx.currency)}${fx}</div></div>`;
+      <div class="grow"><div class="s t">${top}</div><div class="t">${main}</div><div class="s t">${esc(sub)}</div></div>
+      <div class="amt"><div class="${cls}">${sign}${this._money(tx.amount, tx.currency)}${fx}</div>
+        <div class="s">${bal}</div></div></div>`;
+  }
+
+  _accountRow(a) {
+    const sub = [ACC_TYPE[a.type] || "", a.info, a.last_date ? `utolsó: ${a.last_date}` : ""].filter(Boolean).join(" · ");
+    let limit = "";
+    if (a.credit_limit > 0) {
+      const used = Math.max(0, -a.balance);
+      const pct = Math.min(100, Math.round((used / a.credit_limit) * 100));
+      const M = (v) => this._money(v, a.currency);
+      limit = `<div class="bbar"><i class="${pct >= 90 ? "over" : pct >= 70 ? "warn" : "ok"}-bg" style="width:${pct}%"></i></div>
+        <div class="s">Hitelkeret ${M(a.credit_limit)} · felhasznált ${M(used)} (${pct}%) · szabad ${M(a.credit_limit - used)}</div>`;
+    }
+    return `<div class="row click" data-act="acc-open" data-id="${a.id}"><div class="grow">
+        <div style="display:flex;gap:10px"><div class="grow"><div class="t">${esc(a.name)}</div><div class="s">${esc(sub)}</div></div>
+          <div class="amt ${a.balance < 0 ? "neg" : ""}">${this._money(a.balance, a.currency)}</div></div>
+        ${limit}</div></div>`;
   }
 
   _dueBadge(date) {
@@ -473,10 +528,7 @@ class HuPenzugyekPanel extends HTMLElement {
     const accounts = s.accounts.length
       ? s.accounts
           .map(
-            (a) => `<div class="row"><div class="grow"><div class="t">${esc(a.name)}</div>
-              <div class="s">${ACC_TYPE[a.type] || ""}</div></div>
-              <div class="amt ${a.balance < 0 ? "neg" : ""}">${this._money(a.balance, a.currency)}</div></div>`
-          )
+(a) => this._accountRow(a))
           .join("") +
         Object.entries(s.totals)
           .map(
@@ -607,8 +659,8 @@ class HuPenzugyekPanel extends HTMLElement {
         <label>Számla<select data-flt="account_id">${this._options(this._boot.accounts, f.account_id, "Mind")}</select></label>
         <label>Keresés<input type="search" data-flt="search" value="${esc(f.search)}" placeholder="partner, megjegyzés"></label>
       </div></div>
-      <div class="card"><h2><span class="grow">Bizonylatok (${list.length})</span>
-        <span class="s">Kiadás ${sums("expense")} · Bevétel ${sums("income")}</span></h2>
+      <div class="card"><h2>Bizonylatok (${list.length})</h2>
+        <div class="s">Kiadás ${sums("expense")} · Bevétel ${sums("income")}</div>
         ${list.map((tx) => this._txRow(tx)).join("") || `<div class="empty">Nincs találat.</div>`}</div>`;
   }
 
@@ -680,14 +732,14 @@ class HuPenzugyekPanel extends HTMLElement {
             )
             .join("")}</select></label>`
         : "";
-    const statement = r.mode === "statement";
+    const statement = r.mode === "statement" || r.mode === "drill";
     const groupControls = statement
       ? ""
       : `<label>Típus<select data-rep="kind">${this._mapOptions({ expense: "Kiadás", income: "Bevétel" }, r.kind)}</select></label>
         <label>Csoportosítás<select data-rep="group_by">${this._mapOptions(GROUP, r.group_by)}</select></label>
         <label>Azon belül<select data-rep="then_by" ${r.monthly ? "disabled" : ""}>${this._mapOptions(thenBy, r.then_by)}</select></label>`;
     const controls = `<div class="card"><div class="filters">
-        <label>Nézet<select data-rep="mode">${this._mapOptions({ statement: "Jelentés", group: "Csoportosítás" }, r.mode)}</select></label>
+        <label>Nézet<select data-rep="mode">${this._mapOptions({ statement: "Jelentés", drill: "Kategóriák lefúrása", group: "Csoportosítás" }, r.mode)}</select></label>
         <label>Időszak<select data-rep="period">${this._mapOptions(PERIOD, r.period)}</select></label>
         ${custom}
         ${groupControls}
@@ -700,6 +752,7 @@ class HuPenzugyekPanel extends HTMLElement {
           : `<label class="check" style="margin-top:10px"><input type="checkbox" data-rep="monthly" ${r.monthly ? "checked" : ""}> Havi bontás táblázatban</label>`
       }
       </div>`;
+    if (r.mode === "drill") return controls + this._drillView(this._data.statement);
     if (statement) return controls + this._statementView(this._data.statement);
     return controls + (this._data.monthly ? this._reportMonthly(this._data.monthly) : this._reportTable(this._data.report));
   }
@@ -713,6 +766,75 @@ class HuPenzugyekPanel extends HTMLElement {
       account_ids: r.account_id ? [Number(r.account_id)] : [],
       currency: this._repCurrency(r.currency),
     };
+  }
+
+  // Kategóriák lépésenkénti lefúrása: szintenként sávok, a legalsó szinten a bizonylatok.
+  _drillView(st) {
+    if (!st) return "";
+    const M = (v) => this._money(v, st.currency);
+    let exp = st.expense.tree;
+    let inc = st.income.tree;
+    let parentId;
+    const crumbs = [];
+    for (const id of this._rep.path || []) {
+      const e = exp.find((n) => n.id === id && n.children.length);
+      const i = inc.find((n) => n.id === id && n.children.length);
+      if (!e && !i) break;
+      crumbs.push((e || i).name);
+      exp = e ? e.children : [];
+      inc = i ? i.children : [];
+      parentId = id;
+    }
+    this._rep.path = (this._rep.path || []).slice(0, crumbs.length);
+    const items = new Map();
+    const add = (nodes, side) =>
+      nodes.forEach((n) => {
+        const general = crumbs.length > 0 && n.id === parentId;
+        const key = `${n.id}:${general ? "g" : ""}`;
+        const item = items.get(key) || { id: n.id, name: n.name, general, has: false };
+        item[side] = n;
+        item.has = item.has || n.children.length > 0;
+        items.set(key, item);
+      });
+    add(exp, "exp");
+    add(inc, "inc");
+    const list = [...items.values()].sort(
+      (a, b) => Math.max(b.exp ? b.exp.total : 0, b.inc ? b.inc.total : 0) - Math.max(a.exp ? a.exp.total : 0, a.inc ? a.inc.total : 0)
+    );
+    const max = Math.max(1, ...list.map((it) => Math.max(it.exp ? Math.abs(it.exp.total) : 0, it.inc ? Math.abs(it.inc.total) : 0)));
+    const rows = list
+      .map((it) => {
+        const name = it.name === null ? NONE : it.general ? `Általános – ${it.name}` : it.name;
+        const group = it.has || it.id === null ? "category_tree" : "category";
+        const key = it.id === null ? "null" : it.id;
+        const bar = (node, kind) =>
+          node && (node.total || node.prev)
+            ? `<div style="display:flex;gap:8px;align-items:center;margin-top:3px">
+                <div class="grow"><div class="bar" style="margin:0;background:var(--${kind === "expense" ? "s2" : "s1"});width:${Math.max(1, Math.round((Math.abs(node.total) / max) * 100))}%"></div></div>
+                <div class="amt link ${kind === "expense" ? "neg" : "pos"}" data-act="drill" data-kind="${kind}" data-g="${group}" data-k="${key}" data-title="${esc(name)}">${kind === "expense" ? "−" : "+"}${M(node.total)}</div>
+                ${this._pct(node.total, node.prev, kind === "expense")}</div>`
+            : "";
+        const firstKind = it.exp && it.exp.total ? "expense" : "income";
+        const nameAttrs = it.has
+          ? `data-act="drill-into" data-id="${key}"`
+          : `data-act="drill" data-kind="${firstKind}" data-g="${group}" data-k="${key}" data-title="${esc(name)}"`;
+        return `<div class="row"><div class="grow">
+          <div class="t name" style="cursor:pointer;font-weight:500" ${nameAttrs}>${it.has ? "▸ " : ""}${esc(name)}</div>
+          ${bar(it.exp, "expense")}${bar(it.inc, "income")}</div></div>`;
+      })
+      .join("");
+    const trail = ["Összes", ...crumbs]
+      .map((c, i) =>
+        i === crumbs.length ? `<b>${esc(c)}</b>` : `<span class="link" data-act="drill-to" data-depth="${i}">${esc(c)}</span>`
+      )
+      .join(" › ");
+    const sum = (nodes) => nodes.reduce((a, n) => a + n.total, 0);
+    return `<div class="card"><h2>Kategóriák szerint</h2>
+      <div class="s">${esc(st.date_from)} – ${esc(st.date_to)}. A névre koppintva egy szinttel lejjebb lépsz, a legalsó szinten (vagy bármelyik összegre koppintva) a bizonylatok jelennek meg.</div>
+      ${this._fxNote(st)}
+      <div style="margin:8px 0">${trail}</div>
+      ${rows || `<div class="empty">Ebben az időszakban nincs adat.</div>`}
+      <div class="sect"><span class="grow">Ezen a szinten</span><span class="amt pos">+${M(sum(inc))}</span><span class="amt neg">−${M(sum(exp))}</span></div></div>`;
   }
 
   _pct(cur, prev, goodWhenDown) {
@@ -780,12 +902,14 @@ class HuPenzugyekPanel extends HTMLElement {
     const sign = d.data.kind === "expense" ? "−" : "+";
     const rows = items
       .map((e) => {
-        const parts = [e.date, e.account_name];
-        if (e.category_name) parts.push(e.category_name.split(" › ").pop());
-        if (e.cost_center_name) parts.push(e.cost_center_name);
+        const top = esc(e.account_name) + (e.cost_center_name ? ` <span class="c-cc">${esc(e.cost_center_name)}</span>` : "");
+        let main = `<b>${esc(e.category_name ? e.category_name.split(" › ").pop() : NONE)}</b>`;
+        if (e.partner_name) main += ` <span class="c-par">${esc(e.partner_name)}</span>`;
+        if (e.location_name) main += ` <span class="c-loc">${esc(e.location_name)}</span>`;
+        if (e.note) main += ` ${esc(e.note)}`;
         return `<div class="row click" data-act="tx-edit" data-id="${e.tx_id}">
-          <div class="grow"><div class="t">${esc(e.partner_name || e.note || e.category_name || NONE)}</div>
-            <div class="s">${esc(parts.join(" · "))}${e.partner_name && e.note ? ` · „${esc(e.note)}”` : ""}</div></div>
+          <div class="grow"><div class="s t">${top}</div><div class="t">${main}</div>
+            <div class="s t">${esc(this._fmtDate(e.date, e.time))}</div></div>
           <div class="amt ${d.data.kind === "expense" ? "neg" : "pos"}">${sign}${this._money(e.amount, e.currency)}</div></div>`;
       })
       .join("");
@@ -984,6 +1108,7 @@ class HuPenzugyekPanel extends HTMLElement {
     const del = d.onDelete ? `<button class="btn left" data-act="dlg-del">Törlés</button>` : "";
     return `<div class="overlay"><div class="dlg"><h2>${esc(d.title)}</h2>${inner}
       <div class="actions">${del}
+        ${d.type === "tx" && d.mode === "tx" && d.v.id ? `<button class="btn" data-act="tx-copy">Másolat</button>` : ""}
         <button class="btn" data-act="dlg-close">Mégse</button>
         <button class="btn ${d.danger ? "danger" : "primary"}" data-act="dlg-save">${esc(d.saveLabel || "Mentés")}</button>
       </div></div></div>`;
@@ -1030,7 +1155,8 @@ class HuPenzugyekPanel extends HTMLElement {
            <label>Köz (pl. 2 = kéthavonta)<input type="number" min="1" data-f="interval_n" value="${esc(v.interval_n)}"></label>
            <label>Utolsó nap (nem kötelező)<input type="date" data-f="end_date" value="${esc(v.end_date)}"></label>
          </div>`
-      : `<label>Dátum<input type="date" data-f="date" value="${esc(v.date)}"></label>`;
+      : `<div class="grid2"><label>Dátum<input type="date" data-f="date" value="${esc(v.date)}"></label>
+           <label>Időpont<input type="time" data-f="time" value="${esc(v.time)}"></label></div>`;
     const second = transfer
       ? `<label>Célszámla<select data-f="to_account_id" data-rr="1">${this._options(b.accounts, v.to_account_id, "Válassz…")}</select></label>`
       : `<label>Partner<input type="text" data-f="partner_name" list="partners" value="${esc(v.partner_name)}" placeholder="új név is beírható">
@@ -1106,6 +1232,7 @@ class HuPenzugyekPanel extends HTMLElement {
       amount: s.amount !== undefined ? String(s.amount) : "",
       note: s.note || "",
       name: s.name || "",
+      time: s.time !== undefined ? s.time : nowTime(),
       freq: s.freq || "monthly",
       interval_n: s.interval_n || 1,
       next_due: s.next_due || today(),
@@ -1153,6 +1280,7 @@ class HuPenzugyekPanel extends HTMLElement {
       partner_name: v.partner_name,
       amount: num(v.amount),
       note: v.note,
+      time: d.mode === "sched" ? "" : v.time || "",
       lines: d.lines.map((l) => ({
         category_id: idOrNull(l.category_id),
         cost_center_id: idOrNull(l.cost_center_id),
@@ -1216,7 +1344,9 @@ class HuPenzugyekPanel extends HTMLElement {
       fields.push(
         { key: "type", label: "Típus", type: "select", options: this._mapOptions(ACC_TYPE, it.type || "bank") },
         { key: "opening_balance", label: "Nyitó egyenleg", type: "money" },
-        { key: "currency", label: "Pénznem (pl. HUF, EUR)", type: "text" }
+        { key: "currency", label: "Pénznem (pl. HUF, EUR)", type: "text" },
+        { key: "credit_limit", label: "Hitelkeret (0 = nincs)", type: "money" },
+        { key: "info", label: "Megjegyzés (pl. bank, kártyaszám vége)", type: "text" }
       );
     }
     if (table === "categories") {
@@ -1237,6 +1367,8 @@ class HuPenzugyekPanel extends HTMLElement {
         type: it.type || "bank",
         opening_balance: String(it.opening_balance || 0),
         currency: it.currency || this._currency,
+        credit_limit: String(it.credit_limit || 0),
+        info: it.info || "",
         parent_id: it.parent_id || "",
         archived: Boolean(it.archived),
       },
@@ -1249,6 +1381,8 @@ class HuPenzugyekPanel extends HTMLElement {
             type: v.type,
             opening_balance: num(v.opening_balance),
             currency: v.currency,
+            credit_limit: num(v.credit_limit),
+            info: v.info,
             archived: v.archived,
           });
         } else {
@@ -1479,6 +1613,28 @@ class HuPenzugyekPanel extends HTMLElement {
         break;
       case "r-edit":
         this._openRate(this._boot.rates.find((x) => x.id === id));
+        break;
+      case "acc-open":
+        this._txFilter = { date_from: "", date_to: "", account_id: String(id), search: "" };
+        this._view = "tx";
+        this._data = {};
+        this._render();
+        this._run(() => this._load());
+        break;
+      case "tx-copy": {
+        const copy = { ...d.v, id: null, date: today(), time: nowTime(), lines: d.lines.map((l) => ({ ...l })) };
+        this._dlg = null;
+        this._openTx("tx", copy);
+        this._toast("Másolat készült – mentés után új bizonylat lesz.");
+        break;
+      }
+      case "drill-into":
+        this._rep.path = [...(this._rep.path || []), Number(el.dataset.id)];
+        this._render();
+        break;
+      case "drill-to":
+        this._rep.path = (this._rep.path || []).slice(0, Number(el.dataset.depth));
+        this._render();
         break;
       case "m-new":
         this._openMaster(el.dataset.table);

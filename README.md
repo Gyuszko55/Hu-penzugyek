@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.4.0 (kísérleti változat)
+Verzió: 0.5.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -36,6 +36,21 @@ Verzió: 0.4.0 (kísérleti változat)
 5. **Kimutatások** fül, **Csoportosítás** nézet: időszak, típus, csoportosítás (főkategória, kategória, költséghely, partner,
    hely, számla, hónap), második szintű bontás, számlaszűrő, pénznemválasztó,
    összehasonlítás az előző időszakkal, havi bontás táblázatban.
+
+## Számlák és bizonylatlista
+
+- **Hitelkeret**: a számlánál megadható hitelkeret; az Áttekintésben sáv mutatja, mennyi fogyott
+  el belőle és mennyi a szabad keret.
+- A számla sorára koppintva megnyílnak a számla bizonylatai.
+- A **bizonylatlista** soraiban felül a számla és a költséghely, középen a kategória, a partner,
+  a hely és a megjegyzés, jobbra az összeg és alatta a számla egyenlege a bizonylat után.
+- A bizonylatnak időpontja is van, a napon belüli sorrend és az egyenleg ehhez igazodik.
+- Meglévő bizonylatból a **Másolat** gombbal új készíthető.
+
+## Kategóriák lefúrása
+
+A **Kimutatások** fül harmadik nézete: szintenként sávok mutatják a bevételt és a kiadást,
+a névre koppintva egy szinttel lejjebb lépsz, a legalsó szinten a bizonylatok jelennek meg.
 
 ## Költségvetés
 
@@ -99,7 +114,7 @@ Az integráció „Beállítás” gombja alatt:
 Minden adat a `config/hu_penzugyek.db` SQLite fájlban van, így a Home Assistant
 mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
-## Ismert korlátok (0.4.0)
+## Ismert korlátok (0.5.0)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

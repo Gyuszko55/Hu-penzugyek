@@ -21,11 +21,11 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 KINDS = ("expense", "income", "transfer")
 FREQS = ("once", "daily", "weekly", "monthly", "yearly")
-ACCOUNT_TYPES = ("bank", "cash", "card", "savings", "other")
+ACCOUNT_TYPES = ("bank", "cash", "card", "credit", "savings", "other")
 MASTER_TABLES = ("partners", "cost_centers", "categories", "locations")
 PATH_SEP = " › "
 
@@ -69,7 +69,9 @@ CREATE TABLE IF NOT EXISTS accounts (
     type TEXT NOT NULL DEFAULT 'bank',
     opening_balance INTEGER NOT NULL DEFAULT 0,
     archived INTEGER NOT NULL DEFAULT 0,
-    currency TEXT NOT NULL DEFAULT ''
+    currency TEXT NOT NULL DEFAULT '',
+    credit_limit INTEGER NOT NULL DEFAULT 0,
+    info TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS partners (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -121,7 +123,8 @@ CREATE TABLE IF NOT EXISTS transactions (
     schedule_id INTEGER REFERENCES schedules(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     location_id INTEGER REFERENCES locations(id),
-    to_amount INTEGER
+    to_amount INTEGER,
+    time TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -208,7 +211,7 @@ _FIN_ACCOUNT_TYPES = {
     "CASH": "cash",
     "BANK": "bank",
     "DEBIT_CARD": "card",
-    "CREDIT_CARD": "card",
+    "CREDIT_CARD": "credit",
     "ASSET": "savings",
 }
 _FIN_FREQS = {"DAILY": "daily", "WEEKLY": "weekly", "MONTHLY": "monthly", "YEARLY": "yearly"}
@@ -305,6 +308,15 @@ class Database:
             conn.executescript(_MIGRATE_V1)
         conn.execute("PRAGMA foreign_keys = ON")
         conn.executescript(_SCHEMA)
+        # Későbbi verziókban bevezetett oszlopok pótlása régebbi adatbázison.
+        for table, column, ddl in (
+            ("accounts", "credit_limit", "INTEGER NOT NULL DEFAULT 0"),
+            ("accounts", "info", "TEXT NOT NULL DEFAULT ''"),
+            ("transactions", "time", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
         conn.execute("UPDATE accounts SET currency = ? WHERE currency = ''", (self._currency,))
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
@@ -356,6 +368,9 @@ class Database:
         rows = self._q(
             """
             SELECT a.id, a.name, a.type, a.archived, a.opening_balance, a.currency,
+                a.credit_limit, a.info,
+                (SELECT MAX(date) FROM transactions
+                 WHERE account_id = a.id OR to_account_id = a.id) AS last_date,
                 a.opening_balance
                 + COALESCE((SELECT SUM(CASE kind WHEN 'income' THEN amount ELSE -amount END)
                             FROM transactions WHERE account_id = a.id), 0)
@@ -373,6 +388,9 @@ class Database:
                 "archived": bool(r["archived"]),
                 "opening_balance": _from_minor(r["opening_balance"]),
                 "balance": _from_minor(r["balance"]),
+                "credit_limit": _from_minor(r["credit_limit"]),
+                "info": r["info"],
+                "last_date": r["last_date"],
             }
             for r in sorted(rows, key=lambda r: (r["archived"], _sort_key(r["name"])))
         ]
@@ -391,16 +409,20 @@ class Database:
         opening_balance: Any = 0,
         archived: bool = False,
         currency: str | None = None,
+        credit_limit: Any = 0,
+        info: str | None = None,
     ) -> dict[str, Any]:
         name = (name or "").strip()
         if not name:
             raise ValidationError("A számla neve kötelező.")
+        limit = abs(_to_minor(credit_limit or 0))
+        info = (info or "").strip()
         if type not in ACCOUNT_TYPES:
             raise ValidationError("Érvénytelen számlatípus.")
         currency = (currency or self._currency).strip().upper()
         if not re.fullmatch(r"[A-Z]{3}", currency):
             raise ValidationError("A pénznem hárombetűs kód legyen (pl. HUF, EUR).")
-        args = (name, type, _to_minor(opening_balance), int(bool(archived)), currency)
+        args = (name, type, _to_minor(opening_balance), int(bool(archived)), currency, limit, info)
         if id:
             old = self._one("SELECT currency FROM accounts WHERE id=?", (int(id),))
             if old and old["currency"] != currency:
@@ -413,14 +435,14 @@ class Database:
                         "A pénznem nem módosítható, mert a számlán már van könyvelt tétel."
                     )
             self._conn.execute(
-                "UPDATE accounts SET name=?, type=?, opening_balance=?, archived=?, currency=?"
-                " WHERE id=?",
+                "UPDATE accounts SET name=?, type=?, opening_balance=?, archived=?, currency=?,"
+                " credit_limit=?, info=? WHERE id=?",
                 (*args, int(id)),
             )
             return {"id": int(id)}
         cur = self._conn.execute(
-            "INSERT INTO accounts (name, type, opening_balance, archived, currency)"
-            " VALUES (?,?,?,?,?)",
+            "INSERT INTO accounts (name, type, opening_balance, archived, currency,"
+            " credit_limit, info) VALUES (?,?,?,?,?,?,?)",
             args,
         )
         return {"id": cur.lastrowid}
@@ -600,7 +622,17 @@ class Database:
             "location_id": _opt_int(data.get("location_id")),
             "amount": amount,
             "note": (data.get("note") or "").strip(),
+            "time": self._norm_time(data.get("time")),
         }
+
+    @staticmethod
+    def _norm_time(value: Any) -> str:
+        text = str(value or "").strip()[:5]
+        if not text:
+            return ""
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", text):
+            raise ValidationError("Az időpont formátuma óó:pp legyen.")
+        return text
 
     @staticmethod
     def _norm_lines(kind: str, lines: Any, amount: int) -> list[dict[str, Any]]:
@@ -647,7 +679,7 @@ class Database:
             LEFT JOIN partners p ON p.id = t.partner_id
             LEFT JOIN locations lo ON lo.id = t.location_id
             {where}
-            ORDER BY t.date DESC, t.id DESC LIMIT ? OFFSET ?
+            ORDER BY t.date DESC, t.time DESC, t.id DESC LIMIT ? OFFSET ?
             """,
             [*args, int(limit), int(offset)],
         )
@@ -669,11 +701,38 @@ class Database:
                 "location_name": r["location_name"],
                 "amount": _from_minor(r["amount"]),
                 "note": r["note"],
+                "time": r["time"],
                 "schedule_id": r["schedule_id"],
+                "balance": None,
+                "to_balance": None,
                 "lines": [],
             }
             for r in rows
         }
+        if result:
+            # A számla egyenlege a bizonylat után (átvezetésnél mindkét oldalon).
+            marks = ",".join("?" * len(result))
+            for r in self._q(
+                f"""
+                WITH mv AS (
+                    SELECT id AS tx_id, account_id AS acc, date, time, 0 AS side,
+                           CASE kind WHEN 'income' THEN amount ELSE -amount END AS delta
+                    FROM transactions
+                    UNION ALL
+                    SELECT id, to_account_id, date, time, 1, COALESCE(to_amount, amount)
+                    FROM transactions WHERE kind = 'transfer' AND to_account_id IS NOT NULL
+                ), run AS (
+                    SELECT tx_id, acc, side, SUM(delta) OVER (
+                        PARTITION BY acc ORDER BY date, time, tx_id ROWS UNBOUNDED PRECEDING
+                    ) AS bal FROM mv
+                )
+                SELECT run.tx_id, run.side, run.bal + a.opening_balance AS bal
+                FROM run JOIN accounts a ON a.id = run.acc WHERE run.tx_id IN ({marks})
+                """,
+                list(result),
+            ):
+                key = "to_balance" if r["side"] else "balance"
+                result[r["tx_id"]][key] = _from_minor(r["bal"])
         if result:
             cats = self._cat_info()
             marks = ",".join("?" * len(result))
@@ -771,13 +830,15 @@ class Database:
             head.get("location_id"),
             head["amount"],
             head["note"],
+            head.get("time") or "",
         )
         if tx_id:
             if not self._one("SELECT 1 FROM transactions WHERE id=?", (tx_id,)):
                 raise ValidationError("A bizonylat nem található.")
             self._conn.execute(
                 """UPDATE transactions SET date=?, kind=?, account_id=?, to_account_id=?,
-                   to_amount=?, partner_id=?, location_id=?, amount=?, note=? WHERE id=?""",
+                   to_amount=?, partner_id=?, location_id=?, amount=?, note=?, time=?
+                   WHERE id=?""",
                 (*values, tx_id),
             )
             self._conn.execute("DELETE FROM lines WHERE transaction_id=?", (tx_id,))
@@ -785,8 +846,8 @@ class Database:
             tx_id = self._conn.execute(
                 """INSERT INTO transactions
                    (date, kind, account_id, to_account_id, to_amount, partner_id, location_id,
-                    amount, note, schedule_id, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    amount, note, time, schedule_id, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (*values, schedule_id, datetime.now().isoformat(timespec="seconds")),
             ).lastrowid
         self._conn.executemany(
@@ -1403,14 +1464,15 @@ class Database:
         limit = min(max(int(limit), 1), 1000)
         rows = self._q(
             f"""
-            SELECT t.id AS tx_id, t.date, t.note AS tx_note, l.note, l.amount, l.category_id,
-                   a.name AS account_name, a.currency, p.name AS partner_name,
-                   cc.name AS cost_center_name
+            SELECT t.id AS tx_id, t.date, t.time, t.note AS tx_note, l.note, l.amount,
+                   l.category_id, a.name AS account_name, a.currency, p.name AS partner_name,
+                   cc.name AS cost_center_name, lo.name AS location_name
             {_REPORT_FROM}
             LEFT JOIN partners p ON p.id = t.partner_id
             LEFT JOIN cost_centers cc ON cc.id = l.cost_center_id
+            LEFT JOIN locations lo ON lo.id = t.location_id
             {where}
-            ORDER BY t.date DESC, t.id DESC, l.id LIMIT ?
+            ORDER BY t.date DESC, t.time DESC, t.id DESC, l.id LIMIT ?
             """,
             [*args, limit + 1],
         )
@@ -1422,6 +1484,8 @@ class Database:
                 {
                     "tx_id": r["tx_id"],
                     "date": r["date"],
+                    "time": r["time"],
+                    "location_name": r["location_name"],
                     "partner_name": r["partner_name"],
                     "account_name": r["account_name"],
                     "currency": r["currency"],
@@ -1776,13 +1840,17 @@ class Database:
             currency = currencies.get(acc.get("currency_id", ""), self._currency)
             account_cur[acc["_id"]] = currency
             account_ids[acc["_id"]] = self._conn.execute(
-                "INSERT INTO accounts (name, type, opening_balance, archived, currency)"
-                " VALUES (?,?,0,?,?)",
+                "INSERT INTO accounts (name, type, opening_balance, archived, currency,"
+                " credit_limit, info) VALUES (?,?,0,?,?,?,?)",
                 (
                     name,
                     _FIN_ACCOUNT_TYPES.get(acc.get("type", ""), "other"),
                     0 if acc.get("is_active", "1") == "1" else 1,
                     currency,
+                    abs(int(acc.get("total_limit") or 0)),
+                    " #".join(
+                        x for x in ((acc.get("issuer") or "").strip(), (acc.get("number") or "").strip()) if x
+                    ),
                 ),
             ).lastrowid
 
@@ -1987,6 +2055,7 @@ class Database:
                 stats["transfers"] += 1
             else:
                 lines = make_lines(tx, 1 if head["kind"] == "income" else -1, head["amount"])
+            head["time"] = datetime.fromtimestamp(int(tx["datetime"]) / 1000, zone).strftime("%H:%M")
             self._tx_write(head, lines, to_date(tx["datetime"]))
             stats["transactions"] += 1
             stats["lines"] += len(lines)
