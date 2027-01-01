@@ -67,6 +67,14 @@ const IB = {
   copy: '<rect x="9" y="9" width="11" height="12" rx="2"/><path d="M15 9V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/>',
   calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',
 };
+// A számlagrafikon időszakai: felirat és hossz (nap vagy hónap).
+const ACC_PERIOD = {
+  "1w": { label: "1 hét", span: ["d", 7] },
+  "1m": { label: "1 hó", span: ["m", 1] },
+  "6m": { label: "6 hó", span: ["m", 6] },
+  "1y": { label: "1 év", span: ["m", 12] },
+  "5y": { label: "5 év", span: ["m", 60] },
+};
 const NONE = "(nincs megadva)";
 // Az ütemezéseknél és a Rezsikövető fizetendőinél ennyi napra előre látszanak a tételek (a lejártak mindig).
 const HORIZON_DAYS = 30;
@@ -152,6 +160,22 @@ const STYLE = `
   .ib.tw svg { width:20px; height:20px; transition:transform .15s; }
   .ib.tw.open svg { transform:rotate(90deg); }
   .tw-gap { flex:0 0 40px; }
+  [hidden] { display:none !important; }
+  .acc .big { font-size:30px; font-weight:700; line-height:1.2; font-variant-numeric:tabular-nums; }
+  .accsvg { width:100%; height:auto; display:block; margin-top:8px; touch-action:pan-y; cursor:crosshair; }
+  .accsvg .cgrid { stroke:var(--divider-color); stroke-width:1; }
+  .accsvg .cstart { stroke:var(--secondary-text-color); stroke-width:1; stroke-dasharray:2 5; }
+  .accsvg .ccross { stroke:var(--secondary-text-color); stroke-width:1; }
+  .accsvg .cdot { stroke:var(--card-background-color, #fff); stroke-width:2; }
+  .accsvg .clab { font-size:21px; fill:var(--secondary-text-color); font-variant-numeric:tabular-nums; }
+  .accbar { display:flex; align-items:flex-start; gap:8px; }
+  .chips { display:flex; gap:2px; justify-content:space-between; margin-top:8px; }
+  .chip { border:0; background:none; color:var(--secondary-text-color); font:inherit; font-size:15px; padding:8px 9px; border-radius:16px; cursor:pointer; }
+  .chip.on { color:var(--primary-text-color); font-weight:700; background:var(--secondary-background-color, rgba(127,127,127,.18)); }
+  .rb { flex:0 0 auto; width:44px; height:44px; border-radius:50%; border:0; cursor:pointer; display:flex; align-items:center; justify-content:center;
+    background:var(--secondary-background-color, rgba(127,127,127,.18)); color:var(--secondary-text-color); padding:0; }
+  .rb svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .rb.on { background:var(--primary-color); color:#fff; }
   .fxh { font-size:12.5px; color:var(--secondary-text-color); text-align:center; }
   .hdr { display:flex; gap:6px; }
   .hbtn { position:relative; display:flex; align-items:center; justify-content:center; min-height:46px; border-radius:8px;
@@ -282,6 +306,16 @@ class HuPenzugyekPanel extends HTMLElement {
     this._content = this.shadowRoot.getElementById("content");
     this._toastEl = this.shadowRoot.getElementById("toast");
     this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
+    this.shadowRoot.addEventListener("pointermove", (e) => this._onChartMove(e));
+    this.shadowRoot.addEventListener("pointerdown", (e) => this._onChartMove(e));
+    this.shadowRoot.addEventListener("pointerout", (e) => this._onChartMove(e, true));
+    try {
+      this._accMode = localStorage.getItem("hu_penzugyek_acc_mode") === "chart" ? "chart" : "list";
+      this._accPeriod = ACC_PERIOD[localStorage.getItem("hu_penzugyek_acc_period")] ? localStorage.getItem("hu_penzugyek_acc_period") : "1m";
+    } catch (err) {
+      this._accMode = "list";
+      this._accPeriod = "1m";
+    }
     this.shadowRoot.addEventListener("input", (e) => this._onField(e, false));
     this.shadowRoot.addEventListener("change", (e) => this._onField(e, true));
   }
@@ -343,6 +377,14 @@ class HuPenzugyekPanel extends HTMLElement {
         search: f.search || null,
         limit: 500,
       });
+      // Egy számlára szűrve grafikon is választható: ehhez a napi egyenlegek kellenek.
+      if (f.account_id && this._accMode === "chart") {
+        const from = new Date();
+        const [unit, n] = ACC_PERIOD[this._accPeriod].span;
+        if (unit === "d") from.setDate(from.getDate() - n);
+        else from.setMonth(from.getMonth() - n);
+        d.hist = await this._api("account_history", { account_id: idOrNull(f.account_id), date_from: iso(from) });
+      }
     } else if (this._view === "sched") {
       const until = new Date();
       until.setDate(until.getDate() + HORIZON_DAYS);
@@ -786,16 +828,132 @@ class HuPenzugyekPanel extends HTMLElement {
       });
       return Object.entries(byCur).map(([cur, v]) => this._money(v, cur)).join(" + ") || this._money(0);
     };
-    return `<div class="card"><div class="filters">
+    const chart = Boolean(f.account_id) && this._accMode === "chart";
+    return `${this._accCard()}<div class="card"><div class="filters">
         <label>Dátumtól<input type="date" data-flt="date_from" value="${esc(f.date_from)}"></label>
         <label>Dátumig<input type="date" data-flt="date_to" value="${esc(f.date_to)}"></label>
         <label>Számla<select data-flt="account_id">${this._options(this._boot.accounts, f.account_id, "Mind")}</select></label>
         <label>Keresés<input type="search" data-flt="search" value="${esc(f.search)}" placeholder="partner, megjegyzés"></label>
       </div></div>
-      <div class="card"><div style="display:flex;align-items:center;gap:8px"><h2 class="grow" style="margin:0">Bizonylatok (${list.length})</h2>
+      <div class="card" ${chart ? "hidden" : ""}><div style="display:flex;align-items:center;gap:8px"><h2 class="grow" style="margin:0">Bizonylatok (${list.length})</h2>
           <button class="btn" data-act="tx-export" title="A szűrt bizonylatok letöltése CSV-fájlban">Exportálás</button></div>
         <div class="s">Kiadás ${sums("expense")} · Bevétel ${sums("income")}</div>
         ${list.map((tx) => this._txRow(tx)).join("") || `<div class="empty">Nincs találat.</div>`}</div>`;
+  }
+
+  // Egy számlára szűrve: fejléc a számla egyenlegével, és választás a lista és a grafikon között.
+  _accCard() {
+    const f = this._txFilter;
+    const acc = this._boot.accounts.find((a) => a.id === Number(f.account_id));
+    if (!acc) return "";
+    const chart = this._accMode === "chart";
+    const mode = (m, title, path) =>
+      `<button type="button" class="rb ${this._accMode === m ? "on" : ""}" data-act="acc-mode" data-mode="${m}" title="${title}" aria-label="${title}" aria-pressed="${this._accMode === m}"><svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg></button>`;
+    const toggle =
+      mode("list", "Bizonylatok listája", '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>') +
+      mode("chart", "Egyenleg grafikonja", '<path d="M4 19h16M5 15l4-5 4 3 6-8"/>');
+    const hist = chart ? this._data.hist : null;
+    let sub = `<div class="s">${esc(ACC_TYPE[acc.type] || "")}</div>`;
+    let body = "";
+    if (chart && hist && hist.points.length) {
+      const pts = hist.points;
+      const first = pts[0].balance;
+      const last = pts[pts.length - 1].balance;
+      const diff = Math.round((last - first) * 100) / 100;
+      const pct = first ? ` ${diff >= 0 ? "▲" : "▼"} ${this._fxText(Math.abs((diff / Math.abs(first)) * 100), 2)}%` : "";
+      this._accSub = `<span class="${diff >= 0 ? "pos" : "neg"}">${diff >= 0 ? "+" : "−"}${this._money(Math.abs(diff), hist.currency)}${pct}</span> · ${ACC_PERIOD[this._accPeriod].label}`;
+      sub = `<div class="s" id="acc-sub">${this._accSub}</div>`;
+      body = this._accChart(hist, diff >= 0);
+    } else if (chart) {
+      body = `<div class="empty">Betöltés…</div>`;
+    }
+    const periods = chart
+      ? Object.entries(ACC_PERIOD)
+          .map(([k, v]) => `<button type="button" class="chip ${k === this._accPeriod ? "on" : ""}" data-act="acc-period" data-p="${k}" aria-pressed="${k === this._accPeriod}">${v.label}</button>`)
+          .join("")
+      : "";
+    this._accBig = this._money(acc.balance, acc.currency);
+    return `<div class="card acc"><div class="accbar"><div class="grow"><div class="s t">${esc(acc.name)}</div>
+        <div class="big ${acc.balance < 0 ? "neg" : ""}" id="acc-big">${this._accBig}</div>${sub}</div>${toggle}</div>${body}
+      ${periods ? `<div class="chips">${periods}</div>` : ""}</div>`;
+  }
+
+  // Egyenleggörbe: lépcsős vonal (az egyenleg két mozgás között nem változik), alatta halvány kitöltés.
+  _accChart(hist, up) {
+    const pts = hist.points;
+    const W = 600;
+    const H = 300;
+    const padR = 128;
+    const padT = 16;
+    const padB = 14;
+    const t = (d) => new Date(`${d}T12:00:00`).getTime();
+    const t0 = t(pts[0].date);
+    const t1 = Math.max(t(pts[pts.length - 1].date), t0 + 86400000);
+    const vals = pts.map((p) => p.balance);
+    let lo = Math.min(...vals);
+    let hi = Math.max(...vals);
+    if (hi === lo) {
+      hi += Math.abs(hi) * 0.05 || 1;
+      lo -= Math.abs(lo) * 0.05 || 1;
+    }
+    const x = (d) => ((t(d) - t0) / (t1 - t0)) * (W - padR);
+    const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
+    const xy = pts.map((p) => ({ x: x(p.date), y: y(p.balance), p }));
+    let line = `M${xy[0].x.toFixed(1)} ${xy[0].y.toFixed(1)}`;
+    for (let i = 1; i < xy.length; i += 1) line += ` H${xy[i].x.toFixed(1)} V${xy[i].y.toFixed(1)}`;
+    const end = xy[xy.length - 1];
+    const area = `${line} V${H} H${xy[0].x.toFixed(1)} Z`;
+    const color = up ? "var(--success-color, #43a047)" : "var(--error-color, #db4437)";
+    const grid = [0.25, 0.5, 0.75].map((k) => `<line class="cgrid" x1="0" x2="${W - padR}" y1="${(padT + k * (H - padT - padB)).toFixed(1)}" y2="${(padT + k * (H - padT - padB)).toFixed(1)}"/>`).join("");
+    const lab = (v, yy) => `<text class="clab" x="${W - padR + 8}" y="${Math.min(H - 4, Math.max(12, yy + 4)).toFixed(1)}">${esc(this._money(Math.round(v), hist.currency))}</text>`;
+    const yHi = y(hi);
+    const yLo = y(lo);
+    const labels = [lab(hi, yHi), lab(lo, yLo)];
+    if (Math.abs(end.y - yHi) > 26 && Math.abs(end.y - yLo) > 26) labels.push(lab(end.p.balance, end.y));
+    // A hüvelykujj alatt a legközelebbi nap egyenlege jelenik meg a nagy számban.
+    this._accGeo = { W, xy, currency: hist.currency };
+    return `<svg class="accsvg" data-chart="acc" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(hist.name)} egyenlege, ${ACC_PERIOD[this._accPeriod].label}">
+      <defs><linearGradient id="accfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+      ${grid}
+      <line class="cstart" x1="0" x2="${W - padR}" y1="${xy[0].y.toFixed(1)}" y2="${xy[0].y.toFixed(1)}"/>
+      <path d="${area}" fill="url(#accfill)"/>
+      <path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
+      <line id="acc-cross" class="ccross" x1="0" x2="0" y1="0" y2="${H}" visibility="hidden"/>
+      <circle id="acc-dot" class="cdot" cx="${end.x.toFixed(1)}" cy="${end.y.toFixed(1)}" r="5" fill="${color}"/>
+      ${labels.join("")}</svg>`;
+  }
+
+  _onChartMove(e, leave) {
+    const svg = e.target && e.target.closest ? e.target.closest('[data-chart="acc"]') : null;
+    const g = this._accGeo;
+    if (!svg || !g) return;
+    const big = this._content.querySelector("#acc-big");
+    const sub = this._content.querySelector("#acc-sub");
+    const cross = svg.querySelector("#acc-cross");
+    const dot = svg.querySelector("#acc-dot");
+    if (!big || !sub || !cross || !dot) return;
+    const end = g.xy[g.xy.length - 1];
+    if (leave) {
+      big.textContent = this._accBig;
+      sub.innerHTML = this._accSub;
+      cross.setAttribute("visibility", "hidden");
+      dot.setAttribute("cx", end.x);
+      dot.setAttribute("cy", end.y);
+      return;
+    }
+    const box = svg.getBoundingClientRect();
+    const px = ((e.clientX - box.left) / box.width) * g.W;
+    // Lépcsős görbe: az adott napon az utolsó, nem későbbi pont egyenlege érvényes.
+    let hit = g.xy[0];
+    for (const q of g.xy) if (q.x <= px) hit = q;
+    const cx = Math.min(Math.max(px, 0), end.x);
+    big.textContent = this._money(hit.p.balance, g.currency);
+    sub.textContent = `${this._fmtDate(hit.p.date)} óta`;
+    cross.setAttribute("visibility", "visible");
+    cross.setAttribute("x1", cx);
+    cross.setAttribute("x2", cx);
+    dot.setAttribute("cx", cx);
+    dot.setAttribute("cy", hit.y);
   }
 
   _freqLabel(s) {
@@ -2528,6 +2686,19 @@ class HuPenzugyekPanel extends HTMLElement {
         break;
       case "r-edit":
         this._openRate(this._boot.rates.find((x) => x.id === id));
+        break;
+      case "acc-mode":
+      case "acc-period":
+        if (act === "acc-mode") this._accMode = el.dataset.mode === "chart" ? "chart" : "list";
+        else if (ACC_PERIOD[el.dataset.p]) this._accPeriod = el.dataset.p;
+        try {
+          localStorage.setItem("hu_penzugyek_acc_mode", this._accMode);
+          localStorage.setItem("hu_penzugyek_acc_period", this._accPeriod);
+        } catch (err) {
+          // a választás megjegyzése nem létfontosságú
+        }
+        this._render();
+        this._run(() => this._load());
         break;
       case "acc-open":
         this._txFilter = { date_from: "", date_to: "", account_id: String(id), search: "" };

@@ -38,6 +38,7 @@ READ_METHODS = {
     "tx_list",
     "tx_get",
     "tx_export",
+    "account_history",
     "partner_defaults",
     "schedule_list",
     "forecast",
@@ -878,6 +879,46 @@ class Database:
             args += [f"%{search.strip()}%"] * 3
         clause = "WHERE " + " AND ".join(where) if where else ""
         return self._tx_rows(clause, args, min(max(int(limit), 1), 1000), max(int(offset), 0))
+
+    def _account_history(self, account_id: Any, date_from: str | None = None) -> dict[str, Any]:
+        """Egy számla napi záróegyenlegei a megadott naptól máig (grafikonhoz).
+
+        Az első pont az időszak előtti nap záróegyenlege; utána csak a mozgásos napok szerepelnek.
+        """
+        acc = _opt_int(account_id)
+        row = self._one("SELECT name, currency, opening_balance FROM accounts WHERE id=?", (acc,))
+        if not row:
+            raise ValidationError("A megadott számla nem létezik.")
+        today = self._today()
+        moves = """
+            SELECT date, CASE kind WHEN 'income' THEN amount ELSE -amount END AS delta
+            FROM transactions WHERE account_id = :acc
+            UNION ALL
+            SELECT date, COALESCE(to_amount, amount) FROM transactions
+            WHERE kind = 'transfer' AND to_account_id = :acc
+        """
+        first = self._one(f"SELECT MIN(date) AS d FROM ({moves})", {"acc": acc})["d"]
+        if date_from:
+            start = _parse_date(date_from)
+        else:
+            start = date.fromisoformat(first) if first else today
+        start = min(start, today)
+        before = self._one(
+            f"SELECT COALESCE(SUM(delta), 0) AS v FROM ({moves}) WHERE date < :start",
+            {"acc": acc, "start": start.isoformat()},
+        )["v"]
+        balance = row["opening_balance"] + before
+        points = [{"date": (start - timedelta(days=1)).isoformat(), "balance": _from_minor(balance)}]
+        for r in self._q(
+            f"SELECT date, SUM(delta) AS v FROM ({moves}) WHERE date >= :start GROUP BY date ORDER BY date",
+            {"acc": acc, "start": start.isoformat()},
+        ):
+            balance += r["v"]
+            points.append({"date": r["date"], "balance": _from_minor(balance)})
+        if points[-1]["date"] < today.isoformat():
+            points.append({"date": today.isoformat(), "balance": points[-1]["balance"]})
+        return {"account_id": acc, "name": row["name"], "currency": row["currency"],
+                "first_date": first, "points": points}
 
     def _partner_defaults(self, name: str | None = None) -> dict[str, Any]:
         """A partner legutóbbi bizonylatának kategóriája, költséghelye és helye (kitöltési javaslat)."""
