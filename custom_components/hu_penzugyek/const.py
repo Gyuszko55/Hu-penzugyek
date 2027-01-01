@@ -1,7 +1,7 @@
 """Állandók a Pénzügyek integrációhoz."""
 
 DOMAIN = "hu_penzugyek"
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 
 DB_FILE = "hu_penzugyek.db"
 

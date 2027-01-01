@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.5.0 (kísérleti változat)
+Verzió: 0.5.1 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -61,6 +61,10 @@ beleszámítanak. A sáv az eddigi költést mutatja, alatta az állapot:
 - **Túlköltés várható**: a várható költés meghaladja a keretet.
 - **Túllépve**: már most több a költés, mint a keret.
 
+A keret költséghelyekre is szűkíthető: ilyenkor csak a kiválasztott költséghelyekre könyvelt
+tételek számítanak bele. Soronként látszik az elköltött összeg és a maradék, alul a keretek
+összesítése. A nyilakkal a korábbi hónapok is visszanézhetők.
+
 A várható költés = eddigi költés + a hónapban még esedékes ütemezett tételek + az eseti
 (nem ütemezésből származó) költés napi üteme a hátralévő napokra.
 
@@ -114,7 +118,7 @@ Az integráció „Beállítás” gombja alatt:
 Minden adat a `config/hu_penzugyek.db` SQLite fájlban van, így a Home Assistant
 mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
-## Ismert korlátok (0.5.0)
+## Ismert korlátok (0.5.1)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

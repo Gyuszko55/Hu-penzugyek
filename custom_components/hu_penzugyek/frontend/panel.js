@@ -251,6 +251,9 @@ class HuPenzugyekPanel extends HTMLElement {
     const d = {};
     if (this._view === "overview") {
       d.recent = await this._api("tx_list", { limit: 10 });
+      if (this._budgetMonth && this._budgetMonth !== this._boot.summary.today.slice(0, 7)) {
+        d.budgets = await this._api("budget_list", { month: this._budgetMonth });
+      }
       const [from, to] = periodRange("last_12");
       const base = { group_by: "month", date_from: from, date_to: to, currency: this._repCurrency("") };
       d.trendExp = await this._api("report", { ...base, kind: "expense" });
@@ -549,28 +552,56 @@ class HuPenzugyekPanel extends HTMLElement {
       <div class="card"><h2>Legutóbbi bizonylatok</h2>${recent || `<div class="empty">Még nincs rögzített bizonylat.</div>`}</div>`;
   }
 
+  _budgetMonthNow() {
+    return this._budgetMonth || this._boot.summary.today.slice(0, 7);
+  }
+
+  _budgetList() {
+    return this._data.budgets || this._boot.summary.budgets;
+  }
+
   _budgetCard() {
     const s = this._boot.summary;
     const M = (v) => this._money(v, s.currency);
-    const rows = s.budgets
+    const month = this._budgetMonthNow();
+    const current = month === s.today.slice(0, 7);
+    const [y, m] = month.split("-").map(Number);
+    const label = new Date(y, m - 1, 1).toLocaleDateString("hu-HU", { year: "numeric", month: "long" });
+    const list = this._budgetList().filter((b) => !b.archived);
+    const rows = list
       .map((b) => {
         const pct = Math.max(0, Math.min(100, Math.round((b.spent / b.amount) * 100)));
         const note =
           b.status === "over"
-            ? `Túllépve: ${M(b.spent - b.amount)}`
+            ? "Túllépve"
             : b.status === "warn"
               ? `Túlköltés várható – hó végére kb. ${M(b.projected)}`
-              : `A tervezett szerint – még elkölthető ${M(b.remaining)}`;
+              : current
+                ? "A tervezett szerint"
+                : "Kereten belül";
+        const scope = b.cost_centers.length ? ` · csak: ${b.cost_centers.join(", ")}` : "";
         return `<div class="row click" data-act="b-edit" data-id="${b.id}"><div class="grow">
-          <div style="display:flex;gap:10px"><div class="grow t">${esc(b.name)}</div>
-            <div class="amt"><b>${M(b.spent)}</b> / ${M(b.amount)}</div></div>
+          <div style="display:flex;gap:10px"><div class="grow t">${esc(b.name)}</div><div class="amt">${M(b.amount)}</div></div>
+          <div style="display:flex;gap:10px"><div class="grow s t">${esc(b.categories.map((c) => c.split(" › ").pop()).join(", ") + scope)}</div>
+            <div class="amt" style="font-size:13.5px"><span class="neg">−${M(b.spent)}</span> | <span class="${b.remaining < 0 ? "neg" : "pos"}">${M(b.remaining)}</span></div></div>
           <div class="bbar"><i class="${b.status}-bg" style="width:${pct}%"></i></div>
           <div class="s">${note}</div></div></div>`;
       })
       .join("");
-    return `<div class="card"><h2><span class="grow">Költségvetés – ez a hónap</span>
+    const spent = list.reduce((a, b) => a + b.spent, 0);
+    const remaining = list.reduce((a, b) => a + b.remaining, 0);
+    const total = list.length
+      ? `<div class="sect"><span class="grow">Összesen (elköltött | maradék)</span>
+          <span class="amt neg">−${M(spent)}</span><span>|</span><span class="amt ${remaining < 0 ? "neg" : "pos"}">${M(remaining)}</span></div>`
+      : "";
+    return `<div class="card"><h2><span class="grow">Költségvetés</span>
       <button class="btn" data-act="b-new">+ Új keret</button></h2>
-      ${rows || `<div class="empty">Még nincs költségkeret. Kategóriánként adhatsz meg havi keretet.</div>`}</div>`;
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+        <button class="btn" data-act="b-month" data-step="-1" title="Előző hónap">‹</button>
+        <div class="grow" style="text-align:center;font-weight:500">${esc(label)}${current ? " (ez a hónap)" : ""}</div>
+        <button class="btn" data-act="b-month" data-step="1" title="Következő hónap">›</button>
+      </div>
+      ${rows || `<div class="empty">Még nincs költségkeret. Kategóriánként adhatsz meg havi keretet.</div>`}${total}</div>`;
   }
 
   _openBudget(budget) {
@@ -578,7 +609,7 @@ class HuPenzugyekPanel extends HTMLElement {
     this._dlg = {
       type: "simple",
       title: b.id ? "Költségkeret szerkesztése" : "Új költségkeret",
-      v: { name: b.name || "", amount: b.amount ? String(b.amount) : "", category_ids: [...(b.category_ids || [])] },
+      v: { name: b.name || "", amount: b.amount ? String(b.amount) : "", category_ids: [...(b.category_ids || [])], cost_center_ids: [...(b.cost_center_ids || [])] },
       fields: [
         { key: "name", label: "Megnevezés", type: "text" },
         { key: "amount", label: `Havi keret (${this._currency})`, type: "money" },
@@ -588,10 +619,22 @@ class HuPenzugyekPanel extends HTMLElement {
           type: "checks",
           items: this._boot.categories.filter((c) => !c.archived || (b.category_ids || []).includes(c.id)),
         },
+        {
+          key: "cost_center_ids",
+          label: "Költséghelyek (ha egyet sem jelölsz, mind beleszámít)",
+          type: "checks",
+          items: this._boot.cost_centers.filter((c) => !c.archived || (b.cost_center_ids || []).includes(c.id)),
+        },
       ],
       onSave: async (v) => {
         await this._api("budget_save", {
-          budget: { id: b.id || null, name: v.name, amount: num(v.amount), category_ids: v.category_ids },
+          budget: {
+            id: b.id || null,
+            name: v.name,
+            amount: num(v.amount),
+            category_ids: v.category_ids,
+            cost_center_ids: v.cost_center_ids,
+          },
         });
       },
       onDelete: b.id
@@ -1589,8 +1632,15 @@ class HuPenzugyekPanel extends HTMLElement {
         this._openBudget();
         break;
       case "b-edit":
-        this._openBudget(this._boot.summary.budgets.find((x) => x.id === id));
+        this._openBudget(this._budgetList().find((x) => x.id === id));
         break;
+      case "b-month": {
+        const [by, bm] = this._budgetMonthNow().split("-").map(Number);
+        const next = new Date(by, bm - 1 + Number(el.dataset.step), 1);
+        this._budgetMonth = `${next.getFullYear()}-${pad(next.getMonth() + 1)}`;
+        this._run(() => this._load());
+        break;
+      }
       case "tree-toggle":
         if (this._expanded.has(el.dataset.key)) this._expanded.delete(el.dataset.key);
         else this._expanded.add(el.dataset.key);

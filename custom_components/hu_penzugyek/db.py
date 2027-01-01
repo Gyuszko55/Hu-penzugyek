@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 KINDS = ("expense", "income", "transfer")
 FREQS = ("once", "daily", "weekly", "monthly", "yearly")
@@ -151,6 +151,11 @@ CREATE TABLE IF NOT EXISTS budget_categories (
     budget_id INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
     category_id INTEGER NOT NULL REFERENCES categories(id),
     PRIMARY KEY (budget_id, category_id)
+);
+CREATE TABLE IF NOT EXISTS budget_cost_centers (
+    budget_id INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
+    cost_center_id INTEGER NOT NULL REFERENCES cost_centers(id),
+    PRIMARY KEY (budget_id, cost_center_id)
 );
 CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions(date);
 CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions(account_id);
@@ -544,6 +549,10 @@ class Database:
             return bool(n)
         col = "category_id" if table == "categories" else "cost_center_id"
         if self._one(f"SELECT COUNT(*) AS n FROM lines WHERE {col}=?", (id,))["n"]:
+            return True
+        if table == "cost_centers" and self._one(
+            "SELECT COUNT(*) AS n FROM budget_cost_centers WHERE cost_center_id=?", (id,)
+        )["n"]:
             return True
         if table == "categories" and self._one(
             "SELECT COUNT(*) AS n FROM budget_categories WHERE category_id=?", (id,)
@@ -1516,7 +1525,8 @@ class Database:
         info = self._cat_info()
         latest = self._latest_rates()
 
-        planned_lines: list[tuple[int | None, float]] = []
+        cc_names = {r["id"]: r["name"] for r in self._q("SELECT id, name FROM cost_centers")}
+        planned_lines: list[tuple[int | None, int | None, float]] = []
         if is_current:
             for sch in self._q(
                 "SELECT s.*, a.currency AS currency FROM schedules s"
@@ -1531,7 +1541,9 @@ class Database:
                     if sch["end_date"] and cur.isoformat() > sch["end_date"]:
                         break
                     for ln in json.loads(sch["lines"]):
-                        planned_lines.append((ln.get("category_id"), ln["amount"] * rate))
+                        planned_lines.append(
+                            (ln.get("category_id"), ln.get("cost_center_id"), ln["amount"] * rate)
+                        )
                     cur = _next_date(sch["freq"], sch["interval_n"], sch["anchor_day"], cur)
                     count += 1
 
@@ -1544,20 +1556,35 @@ class Database:
                 )
             ]
             covered = set(self._cat_descendants(cat_ids))
+            # Költséghely-szűrő: üres lista = minden költséghely (a megadatlan is).
+            cc_ids = [
+                r["cost_center_id"]
+                for r in self._q(
+                    "SELECT cost_center_id FROM budget_cost_centers WHERE budget_id = ?",
+                    (bud["id"],),
+                )
+            ]
+            cc_where = f" AND l.cost_center_id IN ({','.join('?' * len(cc_ids))})" if cc_ids else ""
             spent = adhoc = 0
             if covered:
                 marks = ",".join("?" * len(covered))
                 for r in self._q(
                     f"SELECT t.schedule_id IS NOT NULL AS scheduled, SUM({_CONVERT}) AS total"
                     f" {_REPORT_FROM} WHERE t.kind = 'expense' AND t.date >= ? AND t.date <= ?"
-                    f" AND l.category_id IN ({marks}) GROUP BY scheduled",
-                    [self._currency, first.isoformat(), last.isoformat(), *covered],
+                    f" AND l.category_id IN ({marks}){cc_where} GROUP BY scheduled",
+                    [self._currency, first.isoformat(), last.isoformat(), *covered, *cc_ids],
                 ):
                     total = round(r["total"] or 0)
                     spent += total
                     if not r["scheduled"]:
                         adhoc += total
-            planned = round(sum(amt for cat, amt in planned_lines if cat in covered))
+            planned = round(
+                sum(
+                    amt
+                    for cat, cc, amt in planned_lines
+                    if cat in covered and (not cc_ids or cc in cc_ids)
+                )
+            )
             pace = round(adhoc / elapsed * (days - elapsed)) if is_current and elapsed else 0
             projected = spent + planned + max(pace, 0)
             limit = bud["amount"]
@@ -1570,6 +1597,9 @@ class Database:
                     "archived": bool(bud["archived"]),
                     "category_ids": cat_ids,
                     "categories": [info[c]["path"] for c in cat_ids if c in info],
+                    "cost_center_ids": cc_ids,
+                    "cost_centers": [cc_names[c] for c in cc_ids if c in cc_names],
+                    "month": first.strftime("%Y-%m"),
                     "spent": _from_minor(spent),
                     "planned": _from_minor(planned),
                     "projected": _from_minor(projected),
@@ -1590,6 +1620,7 @@ class Database:
         cat_ids = sorted({int(c) for c in (budget.get("category_ids") or []) if _opt_int(c)})
         if not cat_ids:
             raise ValidationError("Legalább egy kategóriát válassz a kerethez.")
+        cc_ids = sorted({int(c) for c in (budget.get("cost_center_ids") or []) if _opt_int(c)})
         archived = int(bool(budget.get("archived")))
         bid = _opt_int(budget.get("id"))
         if bid:
@@ -1598,6 +1629,7 @@ class Database:
                 (name, amount, archived, bid),
             )
             self._conn.execute("DELETE FROM budget_categories WHERE budget_id=?", (bid,))
+            self._conn.execute("DELETE FROM budget_cost_centers WHERE budget_id=?", (bid,))
         else:
             bid = self._conn.execute(
                 "INSERT INTO budgets (name, amount, archived) VALUES (?,?,?)",
@@ -1607,10 +1639,15 @@ class Database:
             "INSERT INTO budget_categories (budget_id, category_id) VALUES (?,?)",
             [(bid, c) for c in cat_ids],
         )
+        self._conn.executemany(
+            "INSERT INTO budget_cost_centers (budget_id, cost_center_id) VALUES (?,?)",
+            [(bid, c) for c in cc_ids],
+        )
         return {"id": bid}
 
     def _budget_delete(self, id: int) -> dict[str, Any]:
         self._conn.execute("DELETE FROM budget_categories WHERE budget_id=?", (int(id),))
+        self._conn.execute("DELETE FROM budget_cost_centers WHERE budget_id=?", (int(id),))
         self._conn.execute("DELETE FROM budgets WHERE id=?", (int(id),))
         return {"ok": True}
 
@@ -1809,7 +1846,7 @@ class Database:
                 "Az adatbázis nem üres. Az importálás minden meglévő adatot lecserél – "
                 "ezt külön meg kell erősíteni."
             )
-        for table in ("budget_categories", "budgets", "lines", "transactions", "schedules",
+        for table in ("budget_cost_centers", "budget_categories", "budgets", "lines", "transactions", "schedules",
                       "accounts", "partners", "cost_centers", "locations", "rates"):
             self._conn.execute(f"DELETE FROM {table}")
         self._conn.execute("UPDATE categories SET parent_id = NULL")
