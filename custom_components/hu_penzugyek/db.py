@@ -878,7 +878,7 @@ class Database:
             )
             args += [f"%{search.strip()}%"] * 3
         clause = "WHERE " + " AND ".join(where) if where else ""
-        return self._tx_rows(clause, args, min(max(int(limit), 1), 1000), max(int(offset), 0))
+        return self._tx_rows(clause, args, min(max(int(limit), 1), 10000), max(int(offset), 0))
 
     def _account_history(self, account_id: Any, date_from: str | None = None) -> dict[str, Any]:
         """Egy számla napi záróegyenlegei a megadott naptól máig (grafikonhoz).
