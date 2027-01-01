@@ -138,6 +138,18 @@ const STYLE = `
   .calc-keys { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
   .calc-keys .btn { padding:13px 0; font-size:19px; }
   .calc-keys .op { color:var(--primary-color); font-weight:600; }
+  .fpick { display:flex; align-items:center; width:100%; border:0; background:none; color:inherit; font:inherit; font-size:16px;
+    padding:5px 0; text-align:left; cursor:pointer; gap:6px; }
+  .fpick .t { flex:1 1 auto; min-width:0; }
+  .fpick .car { font-size:12px; color:var(--secondary-text-color); padding-right:4px; }
+  .ctree { max-height:60vh; overflow:auto; }
+  .crow { display:flex; align-items:center; border-bottom:1px solid var(--divider-color); min-height:44px; }
+  .crow.sel .cname { color:var(--primary-color); font-weight:600; }
+  .cname { flex:1 1 auto; min-width:0; border:0; background:none; color:inherit; font:inherit; font-size:16px; text-align:left;
+    padding:10px 4px; cursor:pointer; }
+  .ib.tw svg { width:20px; height:20px; transition:transform .15s; }
+  .ib.tw.open svg { transform:rotate(90deg); }
+  .tw-gap { flex:0 0 40px; }
   .fxh { font-size:12.5px; color:var(--secondary-text-color); text-align:center; }
   .hdr { display:flex; gap:6px; }
   .hbtn { position:relative; display:flex; align-items:center; justify-content:center; min-height:46px; border-radius:8px;
@@ -1343,7 +1355,7 @@ class HuPenzugyekPanel extends HTMLElement {
           ? frow("Kategória", `<div class="fval">[Megosztás…]</div>`, ib("split on", "fx-unsplit", "Megosztás megszüntetése", IB.split))
           : frow(
               "Kategória",
-              `<select data-l0="category_id">${this._options(b.categories, l0.category_id, NONE)}</select>`,
+              this._catButton(l0.category_id, "l0"),
               ib("split", "fx-split", "Megosztás több tételsorra", IB.split) + minus("l0:category_id") + plus("categories")
             )
       );
@@ -1509,6 +1521,12 @@ class HuPenzugyekPanel extends HTMLElement {
     });
   }
 
+  // A kategória mezője: csak a kiválasztott szint neve látszik, koppintásra a kategóriafa nyílik.
+  _catButton(id, target) {
+    const cat = this._boot.categories.find((c) => c.id === Number(id));
+    return `<button type="button" class="fpick" data-act="cat-pick" data-target="${target}" title="${esc(cat ? cat.label || cat.name : "")}"><span class="t">${esc(cat ? cat.name : NONE)}</span><span class="car">▾</span></button>`;
+  }
+
   // ------------------------------------------------ az űrlap segédablakai
   // Új törzsadat, tételsor és számológép: a bizonylat fölé nyíló kis ablakok (egymásra is nyílhatnak).
   _renderSubs() {
@@ -1529,7 +1547,7 @@ class HuPenzugyekPanel extends HTMLElement {
               : "");
         } else if (sub.type === "line") {
           title = sub.index === null ? "Új tételsor" : "Tételsor szerkesztése";
-          body = `<label>Kategória<select data-sf="category_id">${this._options(b.categories, sub.v.category_id, NONE)}</select></label>
+          body = `<div class="frow"><div class="grow"><div class="flabel">Kategória</div>${this._catButton(sub.v.category_id, "line")}</div></div>
             <label>Költséghely (projekt)<select data-sf="cost_center_id">${this._options(b.cost_centers, sub.v.cost_center_id, NONE)}</select></label>
             <div class="frow"><div class="grow"><div class="flabel">Összeg</div>
               <input type="text" inputmode="decimal" data-sf="amount" value="${esc(sub.v.amount)}" placeholder="0" style="text-align:right;font-size:20px"></div>
@@ -1543,9 +1561,30 @@ class HuPenzugyekPanel extends HTMLElement {
               .map((k) => `<button type="button" class="btn ${/[÷×−+=]/.test(k) ? "op" : ""}" ${k === "=" ? 'style="grid-column:span 3"' : ""} data-act="calc-key" data-k="${k}">${k}</button>`)
               .join("")}</div>`;
         }
+        if (sub.type === "catpick") {
+          // Kategóriafa: a nyíl kibontja az alkategóriákat, a névre koppintva az a szint lesz kiválasztva.
+          title = "Kategória kiválasztása";
+          ok = "";
+          const cats = b.categories.filter((c) => !c.archived || c.id === Number(sub.selected));
+          const level = (parent, depth) =>
+            cats
+              .filter((c) => (c.parent_id || null) === parent)
+              .map((c) => {
+                const kids = cats.some((k) => k.parent_id === c.id);
+                const open = sub.open.includes(c.id);
+                return `<div class="crow ${c.id === Number(sub.selected) ? "sel" : ""}" style="padding-left:${depth * 22}px">
+                  ${
+                    kids
+                      ? `<button type="button" class="ib tw ${open ? "open" : ""}" data-act="cat-toggle" data-id="${c.id}" title="${open ? "Összecsukás" : "Kibontás"}" aria-label="${open ? "Összecsukás" : "Kibontás"}" aria-expanded="${open}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`
+                      : `<span class="tw-gap"></span>`
+                  }<button type="button" class="cname" data-act="cat-choose" data-id="${c.id}">${esc(c.name)}</button></div>${open ? level(c.id, depth + 1) : ""}`;
+              })
+              .join("");
+          body = `<div class="ctree"><div class="crow ${sub.selected ? "" : "sel"}"><span class="tw-gap"></span><button type="button" class="cname" data-act="cat-choose" data-id="">${NONE}</button></div>${level(null, 0)}</div>`;
+        }
         return `<div class="overlay" style="z-index:${30 + i}"><div class="dlg" style="max-width:380px"><h2>${esc(title)}</h2>${body}
           <div class="actions"><button class="btn" data-act="sub-cancel">Mégse</button>
-            <button class="btn primary" data-act="sub-ok">${ok}</button></div></div></div>`;
+            ${ok ? `<button class="btn primary" data-act="sub-ok">${ok}</button>` : ""}</div></div></div>`;
       })
       .join("");
   }
@@ -2455,6 +2494,37 @@ class HuPenzugyekPanel extends HTMLElement {
           this._boot[el.dataset.table].find((x) => x.id === id)
         );
         break;
+      case "cat-pick": {
+        const top = this._subs[this._subs.length - 1];
+        const target = el.dataset.target;
+        const selected = target === "line" && top ? top.v.category_id : d.lines[0].category_id;
+        // A kiválasztott kategória szülői nyitva indulnak.
+        const open = [];
+        let at = this._boot.categories.find((c) => c.id === Number(selected));
+        while (at && at.parent_id) {
+          open.push(at.parent_id);
+          at = this._boot.categories.find((c) => c.id === at.parent_id);
+        }
+        this._subs.push({ type: "catpick", target, selected: selected || "", open });
+        this._render();
+        break;
+      }
+      case "cat-toggle": {
+        const pick = this._subs[this._subs.length - 1];
+        const id = Number(el.dataset.id);
+        pick.open = pick.open.includes(id) ? pick.open.filter((x) => x !== id) : [...pick.open, id];
+        this._render();
+        break;
+      }
+      case "cat-choose": {
+        const pick = this._subs.pop();
+        const below = this._subs[this._subs.length - 1];
+        const id = el.dataset.id ? Number(el.dataset.id) : "";
+        if (pick.target === "line" && below) below.v.category_id = id;
+        else d.lines[0].category_id = id;
+        this._render();
+        break;
+      }
       case "fx-sign":
         d.v.kind = d.v.kind === "income" ? "expense" : "income";
         this._render();
