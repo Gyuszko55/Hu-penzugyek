@@ -1,5 +1,11 @@
 # Változások
 
+## 1.0.0
+
+- Az első stabilnak jelölt kiadás. A működés azonos a 0.24.0-val; csak a verziószám és a
+  dokumentáció változott.
+- Frissítés után érdemes végigmenni a `docs/PROBA.md` próbalistán (valódi Home Assistantban).
+
 ## 0.24.0
 
 - **Számlák fül – alsó eszközsor** (mint a Bizonylatok fülön): új számla (plusz), a számlák

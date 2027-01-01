@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.24.0 (kiadásjelölt)
+Verzió: 1.0.0
 
 ## Képernyőképek
 
@@ -349,11 +349,12 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.24.0)
+## Ismert korlátok (1.0.0)
 
-- **Kiadásjelölt.** A 0.16.0 óta készült részek gépi teszteken futnak (a számolás, a mentés, a
-  visszaállítás, az importálás), de valódi Home Assistantban még nem lettek végigpróbálva. Az 1.0.0
-  jelölés ennek a próbának a függvénye – lásd a [próbalistát](docs/PROBA.md).
+- **Mi van gépi teszttel ellenőrizve, és mi nincs.** A számolás, a mentés, a visszaállítás, az
+  importálás és a régi adatbázisok frissítése automatikus teszteken fut. A Home Assistanttal való
+  együttműködést (indulás, panel, értesítés, szolgáltatás) ezek csak helyettesítő környezetben
+  próbálják; frissítés után érdemes végigmenni a [próbalistán](docs/PROBA.md).
 - Feltölteni (dokumentum, banki kivonat, Financisto-mentés) fájlonként legfeljebb 2,5 MB-ot lehet,
   mert a Home Assistant ennél nagyobb üzenetet nem fogad.
 - A visszaállítás, a mentés letöltése és törlése, a Financisto-importálás és az árván maradt

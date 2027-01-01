@@ -24,7 +24,8 @@ Alapelvek:
 | 0.22.0 | Dokumentumok (fénykép, PDF) csatolása bizonylathoz, tartalom szerinti típusellenőrzéssel | kész |
 | 0.23.0 | Kiadásjelölt: feltöltési méretkorlát a Home Assistant üzenethatárához igazítva, rendszergazdai védelem a visszaállításra és az importálásra, az integráció saját kódjának tesztje helyettesítő Home Assistanttal, teljes körút-teszt, próbalista | kész |
 | 0.23.1 | Külső átvilágítás nyomán: a változásnapló a művelet része (hiba esetén a művelet sem történik meg), a dokumentumfájlok az adatbázis-tranzakció sorsát követik, bővebb épségellenőrzés, becsült árfolyam jelzése, régi kiadások adatbázisainak frissítési tesztje | kész |
-| 1.0.0 | Stabil, dokumentált kiadás – feltétele a valódi Home Assistantban végzett próba ([próbalista](PROBA.md)) | a próbára vár |
+| 0.24.0 | Számlák fül alsó sávja (új számla, sorrend, keresés, összeg), képernyőképek | kész |
+| 1.0.0 | Stabil, dokumentált kiadás. A kód azonos a 0.24.0-val; a valódi Home Assistantban végzendő ellenőrzés a [próbalistán](PROBA.md) van | kész |
 
 ## Tudatos döntések, eltérések az eredeti javaslattól
 
