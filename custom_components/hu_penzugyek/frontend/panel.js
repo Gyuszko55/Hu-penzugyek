@@ -124,7 +124,10 @@ const STYLE = `
   /* A fejléc, a fülek és az alsó műveletsáv rögzített; csak a középső rész gördül. */
   #content { height:100%; overflow:hidden; display:flex; flex-direction:column; }
   .scroll { flex:1 1 auto; min-height:0; overflow:auto; -webkit-overflow-scrolling:touch; }
+  /* Ahol nincs alsó sáv, a lista vége kapja a rendszersáv miatti ráhagyást. */
+  .scroll:last-child main, .scroll:not(:has(+ .tbar)) main { padding-bottom:calc(12px + var(--hp-gap, 0px) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
   .top { display:flex; align-items:center; gap:8px; padding:8px 12px; position:sticky; top:0; z-index:2;
+    padding-top:calc(8px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
     background:var(--app-header-background-color, var(--primary-color));
     color:var(--app-header-text-color, #fff); }
   .top h1 { font-size:20px; font-weight:400; margin:0; flex:1; }
@@ -167,7 +170,8 @@ const STYLE = `
   .tbar { z-index:2; flex:0 0 auto; background:var(--card-background-color);
     border-top:1px solid var(--divider-color); box-shadow:0 -2px 6px rgba(0,0,0,.18); }
   .bbtns, .bsheet { max-width:900px; margin:0 auto; box-sizing:border-box; }
-  .bbtns { display:flex; gap:8px; padding:6px 12px calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .bbtns { display:flex; gap:8px;
+    padding:6px 12px calc(6px + var(--hp-gap, 0px) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
   .tb { flex:1 1 0; height:48px; border:0; border-radius:8px; cursor:pointer; display:flex; align-items:center; justify-content:center;
     background:var(--secondary-background-color, rgba(127,127,127,.18)); color:var(--secondary-text-color); padding:0; }
   .tb svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
@@ -340,6 +344,13 @@ class HuPenzugyekPanel extends HTMLElement {
       this._accMode = "list";
       this._accPeriod = "1m";
     }
+    let gap = 0;
+    try {
+      gap = Number(localStorage.getItem("hu_penzugyek_gap")) || 0;
+    } catch (err) {
+      gap = 0;
+    }
+    this._setGap(gap);
     this.shadowRoot.addEventListener("input", (e) => this._onField(e, false));
     this.shadowRoot.addEventListener("change", (e) => this._onField(e, true));
   }
@@ -896,6 +907,18 @@ class HuPenzugyekPanel extends HTMLElement {
         <div class="s">Kiadás ${sums("expense")} · Bevétel ${sums("income")}</div>
         ${list.map((tx) => this._txRow(tx)).join("") || `<div class="empty">Nincs találat.</div>`}
         ${more ? `<div class="actions" style="justify-content:center;margin-top:10px"><button class="btn" data-act="tx-more">További bizonylatok betöltése</button></div>` : ""}</div>`;
+  }
+
+  // Kézi ráhagyás az alsó sáv alatt, ha a telefon rendszersávja az eszközön mégis rátakarna.
+  _setGap(value) {
+    this._gap = Math.min(Math.max(Math.round(Number(value) || 0), 0), 120);
+    // A belső elemre kerül: egyéni elem a konstruktorában nem kaphat saját attribútumot.
+    this._content.style.setProperty("--hp-gap", `${this._gap}px`);
+    try {
+      localStorage.setItem("hu_penzugyek_gap", String(this._gap));
+    } catch (err) {
+      // nem létfontosságú
+    }
   }
 
   // A sáv jobb szélén a rendelkezésre álló pénz összesen, a fő pénznemben (a Financisto mintájára).
@@ -1463,7 +1486,12 @@ class HuPenzugyekPanel extends HTMLElement {
       .join("") + this._rezsiSettingsCard() + this._ratesCard() + `<div class="card"><h2>Importálás Financistóból</h2>
         <div class="s">Válaszd ki a Financisto biztonsági mentését (.backup). Átkerülnek a számlák, bizonylatok
           felosztással, partnerek, kategóriák, költséghelyek, helyek és az ütemezett tételek.</div>
-        <input type="file" data-import="1" style="margin-top:8px"></div>`;
+        <input type="file" data-import="1" style="margin-top:8px"></div>
+      <div class="card"><h2>Megjelenítés</h2>
+        <label>Az alsó műveletsáv megemelése (képpont)
+          <input type="number" min="0" max="120" step="4" data-ui="gap" value="${this._gap}"></label>
+        <div class="s">Ha a telefon navigációs sávja eltakarja a Bizonylatok fül alsó gombsorát, növeld ezt az értéket
+          (általában 24–48 elég). Ezen az eszközön tárolódik.</div></div>`;
   }
 
   _ratesCard() {
@@ -2618,6 +2646,10 @@ class HuPenzugyekPanel extends HTMLElement {
       return;
     }
     if (!isChange) return;
+    if (el.dataset.ui === "gap") {
+      this._setGap(value);
+      return;
+    }
     if (el.dataset.set) {
       this._run(async () => {
         await this._api("setting_save", { key: el.dataset.set, value });

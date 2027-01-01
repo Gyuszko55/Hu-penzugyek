@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.14.1 (kísérleti változat)
+Verzió: 0.14.2 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -96,6 +96,8 @@ törlöd, újra megjelenik. A Rezsikövetőben már kifizetett számlák itt nem
   nagy plusz (új bizonylat), oda-vissza nyíl (átvezetés), nagyító (keresés), tölcsér (szűrés dátumra és
   számlára – ha van beállított szűrő, a gomb színes, különben szürke). A sáv jobb szélén a rendelkezésre
   álló pénz összesen; rákoppintva pénznemenkénti bontás nyílik az árfolyamokkal.
+  Ha a telefon navigációs sávja eltakarná a gombsort, a Törzsadatok fül alján a „Megjelenítés” kártyán
+  megemelhető (képpontban).
 - **Gyors rögzítés:** új bizonylatnál az utoljára használt számla az alapérték. A „Mentés és új” gomb
   mentés után rögtön új bizonylatot nyit ugyanazzal a számlával, dátummal és időponttal. Ismert partner
   kiválasztásakor az üres kategória, költséghely és hely a partner legutóbbi bizonylata alapján töltődik ki.
@@ -199,7 +201,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.14.1)
+## Ismert korlátok (0.14.2)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.
