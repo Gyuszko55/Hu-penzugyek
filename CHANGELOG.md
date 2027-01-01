@@ -1,5 +1,10 @@
 # Változások
 
+## 1.1.1
+
+- Nyitóképernyő: új háttérkép (lebegő bankjegyek fényképszerű képe, `frontend/hatter.jpg`) a rajzolt
+  bankjegyek helyett; a csempék 50%-ban áttetszők.
+
 ## 1.1.0
 
 - **Nyitóképernyő:** a panel csempés kezdőlappal indul (Bizonylatok, Számlák, Kimutatások,

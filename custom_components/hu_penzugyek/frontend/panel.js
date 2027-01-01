@@ -62,12 +62,16 @@ const HOME_TILES = [
   ["wealth", "Vagyon", "Eszközök, kötelezettségek"],
   ["master", "Törzsadatok", "Beállítások, importálás, mentés"],
 ];
-// Lebegő bankjegyek a nyitókép hátterében: [bal %, fent %, szélesség px, dőlés fok, késleltetés s, színváltozat].
-const HOME_NOTES = [
-  [-6, 4, 150, -18, 0, 1], [62, 1, 170, 14, 2, 2], [28, 17, 120, 32, 5, 3], [74, 27, 140, -26, 1, 1],
-  [-10, 39, 180, 22, 4, 2], [44, 47, 130, -12, 7, 3], [70, 62, 175, 18, 3, 2], [4, 69, 140, -30, 6, 1],
-  [38, 82, 160, 10, 8, 3], [80, 88, 125, -20, 2, 1],
-];
+// A nyitókép háttere (lebegő bankjegyek); a panel mellől töltődik be, a panel változatával együtt frissül.
+const HOME_BG = (() => {
+  try {
+    const url = new URL("./hatter.jpg", import.meta.url);
+    url.search = new URL(import.meta.url).search;
+    return url.href;
+  } catch (err) {
+    return "";
+  }
+})();
 // A fejléc ikonjai (a név a fejlécben és súgószövegként).
 const ICONS = {
   overview: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
@@ -173,32 +177,29 @@ const STYLE = `
     background:linear-gradient(160deg,#fff3cf 0%,#f6d891 38%,#dca552 72%,#a9702c 100%); color:var(--h-ink);
     padding:calc(12px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) 12px calc(12px + var(--hp-gap, 0px) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
   :host(.dark) .home { --h-ink:#ffe9b8; --h-sub:#e0bd7c; --h-tile:46,31,12; background:linear-gradient(160deg,#2a1c0c 0%,#4a3012 45%,#6e4516 80%,#8a5a1c 100%); }
-  .notes { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
-  .note { position:absolute; height:auto; opacity:.5; transform:rotate(var(--rot)); animation:hp-float 9s ease-in-out infinite; filter:drop-shadow(0 4px 6px rgba(70,40,0,.25)); }
-  .note .np { stroke-width:1.5; } .note .nl { fill:none; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
-  .note.n1 .np { fill:#f7e3a1; stroke:#b07a1e; } .note.n1 .nl { stroke:#b07a1e; } .note.n1 .nd { fill:#b07a1e; }
-  .note.n2 .np { fill:#e9c46a; stroke:#8a5a14; } .note.n2 .nl { stroke:#8a5a14; } .note.n2 .nd { fill:#8a5a14; }
-  .note.n3 .np { fill:#d9a05b; stroke:#6e3f10; } .note.n3 .nl { stroke:#6e3f10; } .note.n3 .nd { fill:#6e3f10; }
-  @keyframes hp-float { 0%,100% { transform:translateY(0) rotate(var(--rot)); } 50% { transform:translateY(-14px) rotate(calc(var(--rot) + 4deg)); } }
-  @media (prefers-reduced-motion: reduce) { .note { animation:none; } }
+  /* A háttérkép a teljes lapot kitölti; fölötte halvány meleg fátyol, hogy a szöveg olvasható maradjon. */
+  .notes { position:absolute; inset:0; pointer-events:none; background-size:cover; background-position:center; }
+  .notes::after { content:""; position:absolute; inset:0; background:linear-gradient(160deg,rgba(255,236,180,.30) 0%,rgba(214,150,60,.28) 100%); }
+  :host(.dark) .notes::after { background:linear-gradient(160deg,rgba(30,18,4,.55) 0%,rgba(70,40,8,.55) 100%); }
   .hmenu { position:absolute; left:24px; top:calc(22px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))); z-index:2; color:var(--h-ink); background:none; border:0; font-size:22px; padding:8px; cursor:pointer; }
   .hframe { position:relative; z-index:1; max-width:640px; margin:0 auto; padding:18px 14px 14px; border:2px solid var(--h-amber); border-radius:22px;
-    background:rgba(var(--h-tile),.28); box-shadow:0 6px 24px rgba(80,45,0,.22); text-align:center; }
+    background:rgba(var(--h-tile),.18); box-shadow:0 6px 24px rgba(40,22,0,.35); text-align:center; }
   .hlogo { width:46px; height:46px; fill:none; stroke:#b8770a; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   :host(.dark) .hlogo { stroke:var(--h-amber); }
   .hframe h1 { margin:2px 0 0; font-size:30px; font-weight:700; letter-spacing:.2px; }
-  .hsub { color:var(--h-sub); font-size:15px; margin:2px 0 10px; }
+  .hsub { color:var(--h-ink); font-size:15px; margin:2px 0 10px; }
+  .hframe h1, .hsub, .hfoot, .hmenu { text-shadow:0 0 5px rgba(var(--h-tile),1), 0 0 10px rgba(var(--h-tile),.9), 0 0 2px rgba(var(--h-tile),1); }
   .hpill { display:inline-block; border:1px solid var(--h-amber); border-radius:999px; padding:6px 14px; margin:0 0 14px; font:inherit; font-size:14px; color:var(--h-ink);
-    background:rgba(var(--h-tile),.7); cursor:pointer; }
+    background:rgba(var(--h-tile),.5); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); cursor:pointer; }
   .tiles { display:grid; grid-template-columns:1fr 1fr; gap:10px; text-align:left; }
   .tile { position:relative; display:flex; flex-direction:column; gap:2px; min-height:104px; padding:12px; border:1.5px solid var(--h-amber); border-radius:16px; font:inherit; color:var(--h-ink);
-    background:rgba(var(--h-tile),.7); cursor:pointer; text-align:left; }
+    background:rgba(var(--h-tile),.5); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); cursor:pointer; text-align:left; }
   .tile:last-child:nth-child(odd) { grid-column:1 / -1; min-height:0; }
-  .tile:active { background:rgba(var(--h-tile),.9); }
+  .tile:active { background:rgba(var(--h-tile),.75); }
   .tile svg { width:28px; height:28px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; margin-bottom:6px; }
   .tile .tt { font-size:18px; font-weight:700; } .tile .ts { font-size:13px; color:var(--h-sub); line-height:1.25; }
   .hbadge { position:absolute; right:10px; top:10px; min-width:22px; height:22px; padding:0 6px; border-radius:11px; background:#c62828; color:#fff; font-size:13px; font-weight:700; line-height:22px; text-align:center; }
-  .hfoot { margin-top:12px; font-size:12px; color:var(--h-sub); }
+  .hfoot { margin-top:12px; font-size:12px; color:var(--h-ink); }
   nav { display:flex; overflow-x:auto; background:var(--card-background-color);
     border-bottom:1px solid var(--divider-color); position:sticky; top:52px; z-index:2; }
   nav button { flex:1 1 0; padding:10px 0 8px; border:0; background:none; color:var(--secondary-text-color);
@@ -680,10 +681,6 @@ class HuPenzugyekPanel extends HTMLElement {
 
   // Nyitóképernyő: a területek csempéi lebegő bankjegyek előtt; innen nyílik minden nézet.
   _viewHome() {
-    const note = ([x, y, w, rot, delay, tone]) =>
-      `<svg class="note n${tone}" style="left:${x}%;top:${y}%;width:${w}px;--rot:${rot}deg;animation-delay:-${delay}s" viewBox="0 0 120 60" aria-hidden="true">
-        <rect x="1.5" y="1.5" width="117" height="57" rx="6" class="np"/><rect x="8" y="8" width="104" height="44" rx="3" class="nl"/>
-        <circle cx="60" cy="30" r="13" class="nl"/><path d="M55 36V24h9M55 30h7" class="nl"/><circle cx="20" cy="30" r="4" class="nd"/><circle cx="100" cy="30" r="4" class="nd"/></svg>`;
     const s = this._boot && this._boot.summary;
     let total = "";
     if (s) {
@@ -696,7 +693,7 @@ class HuPenzugyekPanel extends HTMLElement {
         `<button type="button" class="tile" data-act="nav" data-view="${view}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[view]}</svg>${view === "sched" ? due : ""}
           <span class="tt">${title}</span><span class="ts">${sub}</span></button>`
     ).join("");
-    return `<div class="home"><div class="notes" aria-hidden="true">${HOME_NOTES.map(note).join("")}</div>
+    return `<div class="home"><div class="notes" aria-hidden="true"${HOME_BG ? ` style="background-image:url('${HOME_BG}')"` : ""}></div>
       <button class="icon hmenu" data-act="menu" title="Menü" aria-label="Menü">☰</button>
       <div class="hframe">
         <svg class="hlogo" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h11v3"/><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M21 12h-4a1.5 1.5 0 0 0 0 3h4"/></svg>
