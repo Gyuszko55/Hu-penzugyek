@@ -50,6 +50,14 @@ const VIEWS = {
   reports: "Kimutatások",
   master: "Törzsadatok",
 };
+// A fülek ikonjai (a Financisto mintájára csak ikon látszik, a név a fejlécben és súgószövegként).
+const ICONS = {
+  overview: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
+  tx: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  sched: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+  reports: '<path d="M3 20h19M6 20v-8M11 20V5M16 20v-6M21 20V9"/>',
+  master: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+};
 const NONE = "(nincs megadva)";
 // Fizetési állapot a Financisto szerint; a listában a sor bal szélén színes sáv jelzi.
 const STATUS = {
@@ -101,8 +109,19 @@ const STYLE = `
   .top h1 { font-size:20px; font-weight:400; margin:0; flex:1; }
   nav { display:flex; overflow-x:auto; background:var(--card-background-color);
     border-bottom:1px solid var(--divider-color); position:sticky; top:52px; z-index:2; }
-  nav button { flex:0 0 auto; padding:12px 14px; border:0; background:none; color:var(--secondary-text-color);
-    font:inherit; cursor:pointer; border-bottom:2px solid transparent; }
+  nav button { flex:1 1 0; padding:10px 0 8px; border:0; background:none; color:var(--secondary-text-color);
+    font:inherit; cursor:pointer; border-bottom:3px solid transparent; display:flex; justify-content:center; }
+  nav svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .hdr { display:flex; gap:6px; }
+  .hbtn { position:relative; display:flex; align-items:center; justify-content:center; min-height:46px; border-radius:8px;
+    background:var(--secondary-background-color, rgba(127,127,127,.18)); font-size:16px; padding:0 10px; overflow:hidden; }
+  .hbtn input, .hbtn select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; border:0; padding:0; }
+  .hbtn input::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; cursor:pointer; }
+  .hst { flex:0 0 54px; font-weight:700; color:#fff; }
+  .hst.UR { background:#8a8a8a; } .hst.PN { background:var(--warning-color, #ffa600); color:#000; }
+  .hst.CL { background:var(--primary-color); } .hst.RC { background:var(--success-color, #43a047); }
+  .hdate { flex:1 1 auto; font-weight:500; }
+  .htime { flex:0 0 86px; font-weight:500; }
   nav button.on { color:var(--primary-color); border-bottom-color:var(--primary-color); }
   main { max-width:900px; margin:0 auto; padding:12px; display:grid; gap:12px; grid-template-columns:minmax(0, 1fr); }
   .card { background:var(--card-background-color); border-radius:12px; padding:12px 14px;
@@ -430,7 +449,7 @@ class HuPenzugyekPanel extends HTMLElement {
     const tabs = Object.entries(VIEWS)
       .map(
         ([key, label]) =>
-          `<button class="${key === this._view ? "on" : ""}" data-act="nav" data-view="${key}">${label}</button>`
+          `<button class="${key === this._view ? "on" : ""}" data-act="nav" data-view="${key}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[key]}</svg></button>`
       )
       .join("");
     let body = `<div class="card"><div class="empty">Betöltés…</div></div>`;
@@ -446,7 +465,7 @@ class HuPenzugyekPanel extends HTMLElement {
     this._content.innerHTML = `
       <div class="top">
         <button class="icon" data-act="menu" title="Menü">☰</button>
-        <h1>Pénzügyek</h1>
+        <h1>${VIEWS[this._view]}</h1>
         <button class="btn" data-act="tx-new">+ Új bizonylat</button>
       </div>
       <nav>${tabs}</nav>
@@ -455,6 +474,12 @@ class HuPenzugyekPanel extends HTMLElement {
     const newDlg = this._content.querySelector(".overlay");
     if (newDlg) newDlg.scrollTop = dlgScroll;
     if (this._dlg && this._dlg.type === "tx") this._updateRemain();
+  }
+
+  _longDate(date) {
+    const [y, m, d] = String(date || "").split("-").map(Number);
+    if (!y || !m || !d) return "Dátum";
+    return new Date(y, m - 1, d).toLocaleDateString("hu-HU", { year: "numeric", month: "long", day: "numeric" });
   }
 
   _fmtDate(date, time) {
@@ -1225,10 +1250,13 @@ class HuPenzugyekPanel extends HTMLElement {
     // A bizonylat fejléce a Financisto szerint: fizetési állapot, dátum, időpont.
     const header = sched
       ? ""
-      : `<div class="grid3">
-           <label>Állapot<select data-f="status">${this._mapOptions(STATUS, v.status)}</select></label>
-           <label>Dátum<input type="date" data-f="date" value="${esc(v.date)}"></label>
-           <label>Időpont<input type="time" data-f="time" value="${esc(v.time)}"></label>
+      : `<div class="hdr">
+           <div class="hbtn hst ${v.status}" title="Fizetési állapot: ${esc(STATUS[v.status].replace(/^\S+ /, ""))}">${esc(STATUS[v.status].split(" ")[0])}
+             <select data-f="status" data-rr="1" aria-label="Fizetési állapot">${this._mapOptions(STATUS, v.status)}</select></div>
+           <div class="hbtn hdate" title="Dátum">${esc(this._longDate(v.date))}
+             <input type="date" data-f="date" data-rr="1" aria-label="Dátum" value="${esc(v.date)}"></div>
+           <div class="hbtn htime" title="Időpont">${esc(v.time ? v.time.replace(/^0/, "") : "–:–")}
+             <input type="time" data-f="time" data-rr="1" aria-label="Időpont" value="${esc(v.time)}"></div>
          </div>`;
     const second = transfer
       ? `<label>Célszámla<select data-f="to_account_id" data-rr="1">${this._options(b.accounts, v.to_account_id, "Válassz…")}</select></label>`
