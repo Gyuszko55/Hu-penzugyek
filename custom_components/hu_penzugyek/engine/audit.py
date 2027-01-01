@@ -12,7 +12,7 @@ from .common import MASTER_TABLES, _from_minor
 _LOGGER = logging.getLogger(__name__)
 KEEP_ROWS = 5000
 # Ezek a műveletek változtatnak a költésen – utánuk a költségkeretek állapotát is megnézzük.
-SPENDING = frozenset({"tx_save", "tx_delete", "tx_restore", "quick_add", "schedule_confirm"})
+SPENDING = frozenset({"tx_save", "tx_delete", "tx_restore", "quick_add", "schedule_confirm", "bank_commit", "bank_undo"})
 
 # művelet → (mit érint, mi történt, olvasható megnevezés)
 AUDITED: dict[str, tuple[str, str, str]] = {
@@ -39,6 +39,8 @@ AUDITED: dict[str, tuple[str, str, str]] = {
     "rate_delete": ("rate", "delete", "Árfolyam törölve"),
     "setting_save": ("setting", "update", "Beállítás módosítva"),
     "import_financisto": ("database", "import", "Financisto-importálás"),
+    "bank_commit": ("database", "import", "Banki importálás"),
+    "bank_undo": ("database", "undo", "Banki importálás visszavonva"),
     "backup_restore": ("database", "restore", "Visszaállítás mentésből"),
 }
 _TABLES = {"account": "accounts", "schedule": "schedules", "budget": "budgets", "rate": "rates", "goal": "goals"}
@@ -136,10 +138,11 @@ class Audit:
             if entity == "setting":
                 name = f"{params.get('key')} = {params.get('value')}"
             if entity == "database":
-                name = params.get("name") or (f"{result.get('transactions')} bizonylat" if isinstance(result, dict) and "transactions" in result else "")
+                name = params.get("name") or (isinstance(result, dict) and result.get("name")) or (
+                    f"{result.get('transactions')} bizonylat" if isinstance(result, dict) and "transactions" in result else "")
             summary = str(name or "")
             ident = new_id or ident
-            after = {k: v for k, v in (source_data if isinstance(source_data, dict) else {}).items() if k != "data_b64"} or None
+            after = {k: v for k, v in (source_data if isinstance(source_data, dict) else {}).items() if k not in ("data_b64", "rows")} or None
         self._conn.execute(
             "INSERT INTO audit_log (at, entity, entity_id, action, label, summary, old_data, new_data, source)"
             " VALUES (?,?,?,?,?,?,?,?,?)",

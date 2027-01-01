@@ -21,7 +21,7 @@ REASONS = {
     "kezi": ("kézi mentés", 30),
     "napi": ("napi automatikus mentés", 14),
     "frissites": ("verziófrissítés előtt", 10),
-    "import": ("Financisto-importálás előtt", 10),
+    "import": ("importálás előtt", 10),
     "visszaallitas": ("visszaállítás előtt", 10),
 }
 _NAME = re.compile(r"^hu_penzugyek_(\d{8}_\d{6})_([a-z]+)(?:_\d+)?\.db$")

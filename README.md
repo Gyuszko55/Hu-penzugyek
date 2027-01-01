@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.19.0 (kísérleti változat)
+Verzió: 0.20.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -213,6 +213,31 @@ mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
   napra számítanak. A Rezsikövető ki nem fizetett számlái is beleszámítanak, ha már ismert, melyik
   számláról szoktad fizetni őket (ez az első könyvelésükkor jegyződik meg).
 
+## Banki kivonat importálása (CSV)
+
+A Törzsadatok fül „Banki kivonat importálása” kártyáján: válaszd ki a számlát, majd a bank vagy a Revolut
+által exportált CSV-fájlt.
+
+- **Felismerés:** az elválasztót (pontosvessző, vessző, tabulátor), a karakterkódolást, a fejlécet (a
+  kivonat eleji tájékoztató sorok után is), a dátum- és az összegformátumot, valamint az oszlopokat
+  (dátum, előjeles összeg vagy külön terhelés és jóváírás, díj, megnevezés, közlemény, pénznem, állapot)
+  magától felismeri. Ha téved, az előnézetben az oszlopok kézzel átállíthatók.
+- **Előnézet:** semmi nem kerül be jóváhagyás nélkül. Soronként kipipálható, mi legyen bizonylat, és
+  megadható a kategória.
+- **Duplikációszűrés:** ami ebből a fájlból már be lett importálva, az nem vehető fel újra. A kézzel már
+  rögzített tételt (azonos összeg, legfeljebb 3 nap eltéréssel) „hasonló bizonylat már van” jelzéssel
+  mutatja, és alapból nem jelöli ki.
+- **Partner és kategória:** a megnevezésben felismeri az ismert partnert (egész szóként), és a legutóbbi
+  bizonylata alapján kitölti a kategóriát, a költséghelyet és a helyet. Az eredeti szöveg a megjegyzésbe
+  kerül.
+- **Kimarad:** a nem teljesült (visszavont, függő) tétel, a nulla összegű sor, és ami más pénznemben van,
+  mint a számla.
+- **Visszavonás:** importálás előtt mentés készül, és a „Legutóbbi importálások” listában az egész
+  importálás egy gombbal visszavonható.
+
+Az importált bizonylatok „CL” (banknál teljesült) állapotot kapnak. Az átvezetéseket az importálás nem
+ismeri fel: a két számla közti mozgás kiadásként vagy bevételként jön be, és utólag írható át.
+
 ## Változásnapló és események
 
 - **Változásnapló:** minden rögzítés, módosítás és törlés bekerül (mikor, mi, honnan: panel vagy
@@ -274,7 +299,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.19.0)
+## Ismert korlátok (0.20.0)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

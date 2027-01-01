@@ -460,6 +460,7 @@ class HuPenzugyekPanel extends HTMLElement {
       await this._loadRezsi(true);
       d.backups = (await this._api("backup_list")).items;
       d.audit = await this._api("audit_list", { limit: this._auditLimit || 20 });
+      d.batches = await this._api("bank_batches", { limit: 5 });
       d.health = await this._api("health");
     } else if (this._view === "reports") {
       const r = this._rep;
@@ -1049,6 +1050,119 @@ class HuPenzugyekPanel extends HTMLElement {
         <div class="s">Kiadás ${sums("expense")} · Bevétel ${sums("income")}</div>
         ${list.map((tx) => this._txRow(tx)).join("") || `<div class="empty">Nincs találat.</div>`}
         ${more ? `<div class="actions" style="justify-content:center;margin-top:10px"><button class="btn" data-act="tx-more">További bizonylatok betöltése</button></div>` : ""}</div>`;
+  }
+
+  // ------------------------------------------------ banki CSV-importálás
+  _bankCard() {
+    const list = this._data.batches || [];
+    const rows = list
+      .map(
+        (b) => `<div class="row ${b.undone ? "dim" : ""}"><div class="grow"><div class="t">${esc(b.at.replace("T", " "))} · ${esc(b.account_name || "törölt számla")}</div>
+            <div class="s">${b.undone ? "visszavonva" : `${b.remaining} bizonylat`}${b.filename ? ` · ${esc(b.filename)}` : ""}</div></div>
+          ${b.undone || !b.remaining ? "" : `<button class="btn" data-act="bank-undo" data-id="${b.id}" data-n="${b.remaining}" data-when="${esc(b.at.replace("T", " "))}">Visszavonás</button>`}</div>`
+      )
+      .join("");
+    const accounts = this._boot.accounts.filter((a) => !a.archived);
+    const chosen = this._bankAccount || this._lastAccount || this._boot.last_account_id || "";
+    return `<div class="card"><h2>Banki kivonat importálása (CSV)</h2>
+      <div class="s">Válaszd ki a számlát, majd a bank vagy a Revolut által exportált CSV-fájlt. Előbb előnézetet kapsz:
+        a már rögzített tételeket megjelöli, és csak azt veszi fel, amit jóváhagysz.</div>
+      <label style="margin-top:8px">Melyik számla kivonata?<select data-bank="account">${this._options(accounts, chosen, "Válassz…")}</select></label>
+      <input type="file" data-bank="file" accept=".csv,.txt,text/csv,text/plain" style="margin-top:8px">
+      ${rows ? `<div class="sect" style="margin-top:10px"><span class="grow">Legutóbbi importálások</span></div>${rows}` : ""}</div>`;
+  }
+
+  async _bankRead(file) {
+    const select = this._content.querySelector('[data-bank="account"]');
+    const account = this._bankAccount || (select && select.value) || "";
+    if (!account) {
+      this._toast("Előbb válaszd ki, melyik számla kivonata ez.");
+      return;
+    }
+    let data = "";
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      data = btoa(bin);
+    } catch (err) {
+      this._toast(`A fájl nem olvasható: ${(err && err.message) || err}`);
+      return;
+    }
+    if (!data) {
+      this._toast("A kiválasztott fájl üres.");
+      return;
+    }
+    this._dlg = { type: "bank", data, filename: file.name || "", account_id: Number(account), mapping: {}, picks: {}, preview: null, showMap: false };
+    this._run(() => this._bankPreview(true));
+  }
+
+  async _bankPreview(first) {
+    const d = this._dlg;
+    let preview;
+    try {
+      preview = await this._api("bank_preview", { data_b64: d.data, account_id: d.account_id, mapping: first ? null : d.mapping });
+    } catch (err) {
+      if (first) this._dlg = null; // az első értelmezés hibája: nincs mit mutatni
+      this._render();
+      throw err;
+    }
+    d.preview = preview;
+    d.mapping = { ...preview.mapping };
+    d.picks = {};
+    preview.rows.forEach((r) => {
+      d.picks[r.index] = { on: r.selected, category_id: r.category_id || "", partner: r.partner || "" };
+    });
+    this._render();
+  }
+
+  _bankCount() {
+    const d = this._dlg;
+    const n = d.preview.rows.filter((r) => d.picks[r.index].on).length;
+    const button = this._content.querySelector("#bank-go");
+    if (button) {
+      button.textContent = `Importálás (${n})`;
+      button.disabled = n === 0;
+    }
+  }
+
+  _dialogBank(d) {
+    const p = d.preview;
+    if (!p) return `<div class="overlay"><div class="dlg"><h2>Kivonat értelmezése…</h2><div class="empty">Betöltés…</div></div></div>`;
+    const cats = this._options(this._boot.categories, "", NONE);
+    const map = p.fields
+      .map(
+        (f) => `<label>${esc(f.label)}<select data-bmap="${f.key}"><option value="">– nincs –</option>${p.columns
+          .map((c, i) => `<option value="${i}" ${d.mapping[f.key] === i ? "selected" : ""}>${esc(c)}</option>`)
+          .join("")}</select></label>`
+      )
+      .join("");
+    const rows = p.rows
+      .map((r) => {
+        const pick = d.picks[r.index];
+        const blocked = Boolean(r.error) || r.duplicate === "már importálva";
+        const state = r.error ? `<span class="neg">Kimarad: ${esc(r.error)}</span>` : r.duplicate ? `<span class="warn">${esc(r.duplicate)}</span>` : "";
+        const amount = r.amount === null ? "" : `<span class="${r.kind === "income" ? "pos" : "neg"}">${r.kind === "income" ? "+" : "−"}${this._money(r.amount, p.currency)}</span>`;
+        const category = blocked
+          ? ""
+          : `<select data-bpick="category_id" data-i="${r.index}" aria-label="Kategória">${cats.replace(`value="${pick.category_id}"`, `value="${pick.category_id}" selected`)}</select>`;
+        return `<div class="row ${blocked ? "dim" : ""}" style="align-items:flex-start">
+          <input type="checkbox" data-bpick="on" data-i="${r.index}" ${pick.on ? "checked" : ""} ${blocked ? "disabled" : ""} aria-label="Importálás" style="margin-top:4px">
+          <div class="grow"><div style="display:flex;gap:8px"><div class="grow t"><b>${esc(pick.partner || r.original || "(nincs megnevezés)")}</b></div><div class="amt">${amount}</div></div>
+            <div class="s t">${esc(r.date || "")}${r.time ? ` ${esc(r.time)}` : ""}${r.original && r.original !== r.partner ? ` · ${esc(r.original)}` : ""}${r.note ? ` · ${esc(r.note)}` : ""}</div>
+            ${state ? `<div class="s">${state}</div>` : ""}${category}</div></div>`;
+      })
+      .join("");
+    const n = p.rows.filter((r) => d.picks[r.index].on).length;
+    const c = p.counts;
+    return `<div class="overlay"><div class="dlg"><h2>Kivonat: ${esc(p.account_name)}</h2>
+      <div class="s">${c.all} sor${p.date_from ? ` · ${esc(p.date_from)} – ${esc(p.date_to)}` : ""} · <b>${c.new} új</b> · ${c.duplicate} már megvan · ${c.error} kimarad</div>
+      <div><span class="link s" data-act="bank-map">${d.showMap ? "Oszlopok elrejtése" : "Nem jól ismerte fel? Oszlopok beállítása"}</span></div>
+      ${d.showMap ? `<div class="grid2">${map}</div>` : ""}
+      <div class="s">A pipával jelölt sorokból lesz bizonylat. A kategória soronként megadható; üresen is importálható.</div>
+      <div style="max-height:46vh;overflow:auto">${rows}</div>
+      <div class="actions"><button class="btn" data-act="dlg-close">Mégse</button>
+        <button class="btn primary" id="bank-go" data-act="bank-go" ${n ? "" : "disabled"}>Importálás (${n})</button></div></div></div>`;
   }
 
   // Adatbiztonság: az adatbázis állapota, mentések készítése, letöltése és visszaállítása.
@@ -1688,7 +1802,7 @@ class HuPenzugyekPanel extends HTMLElement {
           <button class="btn" data-act="m-new" data-table="${table}">+ Új</button></h2>
           ${rows || `<div class="empty">Még nincs felvéve.</div>`}</div>`;
       })
-      .join("") + this._rezsiSettingsCard() + this._ratesCard() + `<div class="card"><h2>Importálás Financistóból</h2>
+      .join("") + this._rezsiSettingsCard() + this._ratesCard() + this._bankCard() + `<div class="card"><h2>Importálás Financistóból</h2>
         <div class="s">Válaszd ki a Financisto biztonsági mentését (.backup). Átkerülnek a számlák, bizonylatok
           felosztással, partnerek, kategóriák, költséghelyek, helyek és az ütemezett tételek.</div>
         <input type="file" data-import="1" style="margin-top:8px"></div>
@@ -1749,6 +1863,7 @@ class HuPenzugyekPanel extends HTMLElement {
   _renderDialog() {
     const d = this._dlg;
     if (d.type === "sched") return this._dialogSched(d);
+    if (d.type === "bank") return this._dialogBank(d);
     if (d.type === "html") {
       return `<div class="overlay"><div class="dlg"><h2>${esc(d.title)}</h2>${d.html}
         <div class="actions"><button class="btn primary" data-act="dlg-close">Bezár</button></div></div></div>`;
@@ -2907,6 +3022,28 @@ class HuPenzugyekPanel extends HTMLElement {
       });
       return;
     }
+    if (el.dataset.bank === "file") {
+      const file = el.files && el.files[0];
+      if (file) this._bankRead(file);
+      return;
+    }
+    if (el.dataset.bank === "account") {
+      this._bankAccount = value;
+      return;
+    }
+    if (el.dataset.bmap && this._dlg && this._dlg.type === "bank") {
+      // Oszlop-hozzárendelés módosítása: a szerver újra értelmezi a fájlt.
+      this._dlg.mapping[el.dataset.bmap] = value === "" ? null : Number(value);
+      this._run(() => this._bankPreview());
+      return;
+    }
+    if (el.dataset.bpick !== undefined && this._dlg && this._dlg.type === "bank") {
+      const pick = this._dlg.picks[Number(el.dataset.i)];
+      if (el.dataset.bpick === "on") pick.on = el.checked;
+      else pick[el.dataset.bpick] = value;
+      if (el.dataset.bpick === "on") this._bankCount();
+      return;
+    }
     if (el.dataset.import) {
       const file = el.files && el.files[0];
       if (file) this._readImport(file);
@@ -2965,6 +3102,39 @@ class HuPenzugyekPanel extends HTMLElement {
           this._render();
         });
         break;
+      case "bank-map":
+        d.showMap = !d.showMap;
+        this._render();
+        break;
+      case "bank-go":
+        this._run(async () => {
+          const rows = d.preview.rows
+            .filter((r) => d.picks[r.index].on)
+            .map((r) => ({ index: r.index, category_id: idOrNull(d.picks[r.index].category_id), partner: d.picks[r.index].partner }));
+          const res = await this._api("bank_commit", { data_b64: d.data, account_id: d.account_id, mapping: d.mapping, rows, filename: d.filename });
+          this._dlg = null;
+          await this._load();
+          this._toast(`${res.created} bizonylat importálva. Ha mégsem kell, a Törzsadatok fülön visszavonható.`);
+        });
+        break;
+      case "bank-undo": {
+        const batch = id;
+        this._afterSave = null;
+        this._dlg = {
+          type: "simple",
+          title: "Visszavonod ezt az importálást?",
+          text: `A(z) ${el.dataset.when} időpontú importálásból született ${el.dataset.n} bizonylat törlődik. A kivonat ezután újra importálható.`,
+          saveLabel: "Visszavonás",
+          danger: true,
+          v: {},
+          onSave: async () => {
+            const res = await this._api("bank_undo", { batch_id: batch });
+            this._notice = `${res.deleted} bizonylat törölve.`;
+          },
+        };
+        this._render();
+        break;
+      }
       case "audit-more":
         this._auditLimit = (this._auditLimit || 20) + 50;
         this._run(() => this._load());

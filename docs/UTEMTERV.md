@@ -19,8 +19,8 @@ Alapelvek:
 | 0.17.0 | Az adatréteg szétbontása területenkénti modulokra (`engine/`: számlák, bizonylatok, ütemezések, kimutatások, keretek, árfolyamok, importálás…) – változatlan működéssel | kész |
 | 0.18.0 | Változásnapló (mikor, mit, honnan módosítottak vagy töröltek), törölt bizonylat visszahozása; Home Assistant-események bizonylatokról és keretátlépésről | kész |
 | 0.19.0 | Költségvetés: áthozott maradvány, megtakarítási célok; cash-flow előrejelzés számlánként, hiányjelzéssel | kész |
-| 0.20.0 | Banki CSV-importálás előnézettel, duplikációszűréssel, szabályokkal | következik |
-| 0.21.0 | Vagyon: eszközök, kötelezettségek, nettó vagyon | tervezett |
+| 0.20.0 | Banki CSV-importálás: formátumfelismerés, előnézet, duplikációszűrés, partnerfelismerés, visszavonás (külön szabályszerkesztő még nincs) | kész |
+| 0.21.0 | Vagyon: eszközök, kötelezettségek, nettó vagyon | következik |
 | 0.22.0 | Dokumentumok csatolása bizonylathoz | tervezett |
 | 1.0.0 | Stabil, dokumentált kiadás | tervezett |
 
