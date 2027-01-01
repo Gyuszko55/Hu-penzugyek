@@ -47,6 +47,7 @@ const VIEWS = {
   overview: "Áttekintés",
   tx: "Bizonylatok",
   sched: "Ütemezett",
+  budget: "Költségvetés",
   reports: "Kimutatások",
   master: "Törzsadatok",
 };
@@ -55,6 +56,7 @@ const ICONS = {
   overview: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
   tx: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   sched: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+  budget: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12l6 6"/>',
   reports: '<path d="M3 20h19M6 20v-8M11 20V5M16 20v-6M21 20V9"/>',
   master: '<path d="M4 7h16M4 12h16M4 17h16"/>',
 };
@@ -66,6 +68,15 @@ const IB = {
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   copy: '<rect x="9" y="9" width="11" height="12" rx="2"/><path d="M15 9V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/>',
   calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',
+};
+// A Rezsikövető közműfajtáihoz tartozó szavak (ékezet nélkül): ezekről ismerhető fel a saját ütemezés.
+const REZSI_WORDS = {
+  villany: ["aram", "villany", "villamos"],
+  gaz: ["gaz", "foldgaz"],
+  viz: ["viz", "csatorna", "vizdij"],
+  tavho: ["tavho", "tavfutes"],
+  hulladek: ["hulladek", "szemet", "szemetdij"],
+  kozos: ["kozoskoltseg"],
 };
 // A számlagrafikon időszakai: felirat és hossz (nap vagy hónap).
 const ACC_PERIOD = {
@@ -123,9 +134,9 @@ const STYLE = `
   * { box-sizing:border-box; }
   /* A fejléc, a fülek és az alsó műveletsáv rögzített; csak a középső rész gördül. */
   #content { height:100%; overflow:hidden; display:flex; flex-direction:column; }
-  .scroll { flex:1 1 auto; min-height:0; overflow:auto; -webkit-overflow-scrolling:touch; }
+  .page { flex:1 1 auto; min-height:0; overflow:auto; -webkit-overflow-scrolling:touch; }
   /* Ahol nincs alsó sáv, a lista vége kapja a rendszersáv miatti ráhagyást. */
-  .scroll:last-child main, .scroll:not(:has(+ .tbar)) main { padding-bottom:calc(12px + var(--hp-gap, 0px) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
+  .page:last-child main, .page:not(:has(+ .tbar)) main { padding-bottom:calc(12px + var(--hp-gap, 0px) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
   .top { display:flex; align-items:center; gap:8px; padding:8px 12px; position:sticky; top:0; z-index:2;
     padding-top:calc(8px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
     background:var(--app-header-background-color, var(--primary-color));
@@ -409,9 +420,6 @@ class HuPenzugyekPanel extends HTMLElement {
       }
       d.recent = await this._api("tx_list", { limit: 10 });
       await this._loadRezsi();
-      if (this._budgetMonth && this._budgetMonth !== this._boot.summary.today.slice(0, 7)) {
-        d.budgets = await this._api("budget_list", { month: this._budgetMonth });
-      }
       const [from, to] = periodRange("last_12");
       const base = { group_by: "month", date_from: from, date_to: to, currency: this._repCurrency("") };
       d.trendExp = await this._api("report", { ...base, kind: "expense" });
@@ -425,12 +433,18 @@ class HuPenzugyekPanel extends HTMLElement {
         search: f.search || null,
         limit: this._txLimit + 1,
       });
+    } else if (this._view === "budget") {
+      // A keretek előrejelzése függ attól, mely ütemezéseket kezeli a Rezsikövető.
+      await this._loadRezsi(true);
+      if (this._budgetMonth && this._budgetMonth !== this._boot.summary.today.slice(0, 7)) {
+        d.budgets = await this._api("budget_list", { month: this._budgetMonth });
+      }
     } else if (this._view === "sched") {
       const until = new Date();
       until.setDate(until.getDate() + HORIZON_DAYS);
+      await this._loadRezsi();
       d.sched = await this._api("schedule_list");
       d.forecast = await this._api("forecast", { until: iso(until) });
-      await this._loadRezsi();
     } else if (this._view === "master") {
       await this._loadRezsi(true);
     } else if (this._view === "reports") {
@@ -572,7 +586,7 @@ class HuPenzugyekPanel extends HTMLElement {
     const dlgEl = this._content.querySelector(".overlay");
     const dlgScroll = dlgEl ? dlgEl.scrollTop : 0;
     // A gördülő rész minden rajzoláskor újra létrejön: a helyzetét megőrizzük, amíg ugyanaz a nézet.
-    const scrollEl = this._content.querySelector(".scroll");
+    const scrollEl = this._content.querySelector(".page");
     const scrollKey = `${this._view}:${this._accOpen || ""}`;
     const scrollTop = scrollEl && this._scrollKey === scrollKey ? scrollEl.scrollTop : 0;
     this._scrollKey = scrollKey;
@@ -589,6 +603,7 @@ class HuPenzugyekPanel extends HTMLElement {
         overview: () => this._viewOverview(),
         tx: () => this._viewTx(),
         sched: () => this._viewSched(),
+        budget: () => this._budgetCard(),
         reports: () => this._viewReports(),
         master: () => this._viewMaster(),
       }[this._view]();
@@ -599,11 +614,11 @@ class HuPenzugyekPanel extends HTMLElement {
         <h1>${VIEWS[this._view]}</h1>
       </div>
       <nav>${tabs}</nav>
-      <div class="scroll"><main>${body}</main></div>${this._bar}
+      <div class="page"><main>${body}</main></div>${this._bar}
       ${this._dlg ? this._renderDialog() : ""}${this._renderSubs()}`;
     const newDlg = this._content.querySelector(".overlay");
     if (newDlg) newDlg.scrollTop = dlgScroll;
-    const newScroll = this._content.querySelector(".scroll");
+    const newScroll = this._content.querySelector(".page");
     if (newScroll && scrollTop) newScroll.scrollTop = scrollTop;
     if (this._dlg && this._dlg.type === "tx") this._updateRemain();
   }
@@ -722,7 +737,6 @@ class HuPenzugyekPanel extends HTMLElement {
     const recent = (this._data.recent || []).map((tx) => this._txRow(tx)).join("");
     return `${due}
       ${this._rezsiHint()}
-      ${this._budgetCard()}
       <div class="card"><h2>Számlák</h2>${accounts}${this._totalAll(s)}</div>
       ${this._trendCard()}
       <div class="card"><h2>Ez a hónap (${esc(s.currency)})</h2>
@@ -1095,8 +1109,10 @@ class HuPenzugyekPanel extends HTMLElement {
     end.setDate(end.getDate() + HORIZON_DAYS);
     const limit = iso(end);
     // Alapból csak a lejárt és a következő 30 napban esedékes ütemezések; a teljes lista külön kérhető.
-    const soon = every.filter((s) => s.active && s.pending.some((o) => o.due <= limit));
-    const list = this._schedAll ? every : soon;
+    const counted = every.filter((s) => !s.ignored);
+    const covered = every.filter((s) => s.ignored);
+    const soon = counted.filter((s) => s.active && s.pending.some((o) => o.due <= limit));
+    const list = this._schedAll ? counted : soon;
     const rows = list
       .map((s) => {
         const first = s.pending[0];
@@ -1111,9 +1127,22 @@ class HuPenzugyekPanel extends HTMLElement {
             <div class="t">${esc(s.name)}${late}</div>
             <div class="s">${first ? this._occStatus(first) : esc(s.next_due)}</div>
             <div class="s t">${this._freqLabel(s)} · ${esc(s.account_name)} · ${KIND[s.kind]} ${this._money(s.amount, s.currency)}</div>
+            ${s.ext_covered && s.ext_force ? `<div class="s">A Rezsikövetőben is szerepel (${esc(s.ext_name)}) – kérésedre itt is számít. <span class="link" data-act="sch-force" data-id="${s.id}" data-v="0">Kezelje a Rezsikövető</span></div>` : ""}
           </div>${buttons}</div>`;
       })
       .join("");
+    const coveredCard = covered.length
+      ? `<div class="card"><h2>A Rezsikövető kezeli (${covered.length})</h2>
+          <div class="s">Ezek az itt felvett ütemezések ugyanarra szólnak, mint a Rezsikövető egy fiókja vagy előfizetése, ezért itt nem számítanak:
+            nem várnak megerősítésre, és kimaradnak az előrejelzésből, a költségkeretekből és az értesítésből.</div>
+          ${covered
+            .map(
+              (s) => `<div class="row dim"><div class="grow"><div class="t">${esc(s.name)}</div>
+                <div class="s t">Rezsikövető: ${esc(s.ext_name)} · ${this._freqLabel(s)} · ${this._money(s.amount, s.currency)}</div></div>
+                <button class="btn" data-act="sch-force" data-id="${s.id}" data-v="1" title="Ez mégsem ugyanaz: számítson itt is">Mégis itt</button></div>`
+            )
+            .join("")}</div>`
+      : "";
     let forecast = "";
     if (fc) {
       const accounts = fc.accounts
@@ -1135,7 +1164,7 @@ class HuPenzugyekPanel extends HTMLElement {
         <div class="scroll"><table><tr><th>Számla</th><th>Jelenlegi</th><th>Várható</th></tr>${accounts}</table></div>
         ${items || `<div class="empty">Nincs tervezett tétel ebben az időszakban.</div>`}</div>`;
     }
-    const hidden = every.length - soon.length;
+    const hidden = counted.length - soon.length;
     const toggle = hidden
       ? `<div style="margin-top:8px"><span class="link s" data-act="sch-all">${
           this._schedAll ? `Csak a lejártak és a következő ${HORIZON_DAYS} nap` : `Minden ütemezés mutatása (még ${hidden})`
@@ -1144,7 +1173,7 @@ class HuPenzugyekPanel extends HTMLElement {
     return `${this._rezsiCard()}<div class="card"><h2><span class="grow">Ütemezett tételek</span>
         <button class="btn primary" data-act="sch-new">+ Új ütemezés</button></h2>
         <div class="s">${this._schedAll ? "Minden ütemezés, a lezártakkal együtt." : `A lejárt és a következő ${HORIZON_DAYS} napban esedékes tételek.`}</div>
-        ${rows || `<div class="empty">${every.length ? `Nincs lejárt vagy ${HORIZON_DAYS} napon belül esedékes tétel.` : "Még nincs ütemezett tétel."}</div>`}${toggle}</div>${forecast}`;
+        ${rows || `<div class="empty">${every.length ? `Nincs lejárt vagy ${HORIZON_DAYS} napon belül esedékes tétel.` : "Még nincs ütemezett tétel."}</div>`}${toggle}</div>${coveredCard}${forecast}`;
   }
 
   _viewReports() {
@@ -2159,7 +2188,10 @@ class HuPenzugyekPanel extends HTMLElement {
   async _loadRezsi(light) {
     this._rezsi = null;
     const components = (this._hass.config && this._hass.config.components) || [];
-    if (!components.includes("hu_rezsi")) return;
+    if (!components.includes("hu_rezsi")) {
+      await this._syncCover(null);
+      return;
+    }
     try {
       const [adat, ext] = await Promise.all([this._hass.callWS({ type: "hu_rezsi/adatok" }), this._api("ext_state")]);
       const end = new Date(`${this._boot.summary.today}T00:00:00`);
@@ -2171,6 +2203,7 @@ class HuPenzugyekPanel extends HTMLElement {
       const chosen = (this._boot.settings || {}).rezsi_home || "";
       const known = allHomes.some((h) => h.entry_id === chosen);
       const homes = (adat.haztartasok || []).filter((h) => !chosen || !known || h.entry_id === chosen);
+      await this._syncCover(homes);
       if (light) {
         this._rezsi = { items: [], links: {}, homes: homes.length, allHomes, chosen, missing: Boolean(chosen) && !known };
         return;
@@ -2225,6 +2258,44 @@ class HuPenzugyekPanel extends HTMLElement {
     } catch (err) {
       this._rezsi = { error: (err && err.message) || String(err), items: [], links: {}, homes: 0, allHomes: [], chosen: "" };
     }
+  }
+
+  // A Rezsikövető adatainak van elsőbbsége: ha egy saját ütemezés ugyanarra szól, mint a Rezsikövető
+  // egyik fiókja vagy előfizetés-tétele (név vagy szolgáltató egyezik), az itt nem számít.
+  async _syncCover(homes) {
+    const sched = await this._api("schedule_list");
+    const norm = (t) =>
+      String(t || "")
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+    const names = [];
+    const words = [];
+    (homes || []).forEach((h) =>
+      (h.fiokok || []).forEach((f) => {
+        [f.nev, f.szolgaltato].forEach((t) => t && names.push({ key: norm(t), label: f.nev }));
+        // A közmű fajtája is azonosít: a „MVM Áram” ütemezés a villanyfiókra szól.
+        (REZSI_WORDS[f.kozmu] || []).forEach((w) => words.push({ key: w, label: f.nev }));
+        (f.tetelek || []).forEach((t) => [t.nev, t.szolgaltato].forEach((x) => x && names.push({ key: norm(x), label: t.nev || f.nev })));
+      })
+    );
+    const same = (a, b) => Boolean(a) && Boolean(b) && (a === b || (Math.min(a.length, b.length) >= 4 && (a.includes(b) || b.includes(a))));
+    const items = [];
+    sched
+      .filter((s) => s.kind === "expense")
+      .forEach((s) => {
+        const mine = [norm(s.name), norm(s.partner_name)];
+        const tokens = `${s.name || ""} ${s.partner_name || ""}`.split(/[^\p{L}\p{N}]+/u).map(norm);
+        const hit = names.find((n) => mine.some((m) => same(m, n.key))) || words.find((w) => tokens.includes(w.key));
+        if (hit) items.push({ id: s.id, name: hit.label });
+      });
+    const now = sched.filter((s) => s.ext_covered).map((s) => `${s.id}:${s.ext_name}`).sort().join("|");
+    const want = items.map((i) => `${i.id}:${String(i.name).slice(0, 120)}`).sort().join("|");
+    if (now === want) return;
+    await this._api("ext_cover", { items });
+    // Az esedékes tételek és a keretek ettől függnek: az alapadatok újra kellenek.
+    this._boot = await this._api("bootstrap");
   }
 
   _rezsiSettingsCard() {
@@ -2713,6 +2784,12 @@ class HuPenzugyekPanel extends HTMLElement {
         this._run(async () => {
           await this._loadView();
           this._render();
+        });
+        break;
+      case "sch-force":
+        this._run(async () => {
+          await this._api("schedule_ext_force", { id, force: el.dataset.v === "1" });
+          await this._load();
         });
         break;
       case "tx-total":

@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 KINDS = ("expense", "income", "transfer")
 FREQS = ("once", "daily", "weekly", "monthly", "yearly")
@@ -62,6 +62,8 @@ WRITE_METHODS = {
     "schedule_delete",
     "schedule_confirm",
     "schedule_skip",
+    "ext_cover",
+    "schedule_ext_force",
     "import_financisto",
     "rate_save",
     "rate_delete",
@@ -357,6 +359,10 @@ class Database:
             ("transactions", "status", "TEXT NOT NULL DEFAULT 'UR'"),
             ("transactions", "orig_currency", "TEXT NOT NULL DEFAULT ''"),
             ("transactions", "orig_amount", "INTEGER"),
+            # A Rezsikövető kezeli ugyanezt (ext_covered); a felhasználó mégis itt számolja (ext_force).
+            ("schedules", "ext_covered", "INTEGER NOT NULL DEFAULT 0"),
+            ("schedules", "ext_force", "INTEGER NOT NULL DEFAULT 0"),
+            ("schedules", "ext_name", "TEXT NOT NULL DEFAULT ''"),
         ):
             have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             if column not in have:
@@ -1157,9 +1163,14 @@ class Database:
             "end_date": row["end_date"],
             "active": bool(row["active"]),
             "note": row["note"],
+            "ext_covered": bool(row["ext_covered"]),
+            "ext_force": bool(row["ext_force"]),
+            "ext_name": row["ext_name"],
+            # Nem számít, ha a Rezsikövető kezeli, és a felhasználó nem kérte mégis ide.
+            "ignored": bool(row["ext_covered"]) and not bool(row["ext_force"]),
         }
 
-    def _schedule_list(self, active_only: bool = False) -> list[dict[str, Any]]:
+    def _schedule_list(self, active_only: bool = False, counted_only: bool = False) -> list[dict[str, Any]]:
         rows = self._q(
             f"""
             SELECT s.*, a.name AS account_name, a.currency AS currency,
@@ -1189,8 +1200,35 @@ class Database:
             item["due"] = pending[0]["due"] if pending else None
             item["overdue"] = sum(1 for o in pending if o["due"] < today.isoformat())
             out.append(item)
+        if counted_only:
+            out = [s for s in out if not s["ignored"]]
         out.sort(key=lambda s: (not s["active"], s["due"] or "9999", _sort_key(s["name"])))
         return out
+
+    def _ext_cover(self, items: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """Mely saját ütemezéseket kezeli a Rezsikövető (a panel állapítja meg név és partner alapján).
+
+        A Rezsikövető adatainak van elsőbbsége: az így megjelölt ütemezés nem számít az esedékes
+        tételek, az előrejelzés, a költségkeretek és az értesítés közé, amíg a jelölés él.
+        """
+        want = {int(i["id"]): str(i.get("name") or "")[:120] for i in (items or [])}
+        changed = 0
+        for r in self._q("SELECT id, ext_covered, ext_name FROM schedules"):
+            covered = 1 if r["id"] in want else 0
+            name = want.get(r["id"], "")
+            if covered != r["ext_covered"] or name != r["ext_name"]:
+                self._conn.execute(
+                    "UPDATE schedules SET ext_covered=?, ext_name=? WHERE id=?", (covered, name, r["id"])
+                )
+                changed += 1
+        return {"changed": changed}
+
+    def _schedule_ext_force(self, id: int, force: bool = True) -> dict[str, Any]:
+        """Rezsikövető által kezelt ütemezés: mégis itt számítson (vagy újra a Rezsikövető kezelje)."""
+        if not self._one("SELECT 1 FROM schedules WHERE id=?", (int(id),)):
+            raise ValidationError("Az ütemezés nem található.")
+        self._conn.execute("UPDATE schedules SET ext_force=? WHERE id=?", (1 if force else 0, int(id)))
+        return {"ok": True}
 
     # Az ütemezés alkalmai: a `next_due` a legrégebbi függő alkalomra mutat, a
     # `schedule_occ` tábla pedig az ettől eltérő sorrendben lezárt (done) vagy
@@ -1448,7 +1486,7 @@ class Database:
         items: list[dict[str, Any]] = []
         delta: dict[int, int] = {}
         exceptions = self._occ_exceptions()
-        for sch in self._schedule_list(active_only=True):
+        for sch in self._schedule_list(active_only=True, counted_only=True):
             for occ in self._pending(sch, limit, exceptions.get(sch["id"], {})):
                 items.append(
                     {
@@ -1903,6 +1941,7 @@ class Database:
             for sch in self._q(
                 "SELECT s.*, a.currency AS currency FROM schedules s"
                 " JOIN accounts a ON a.id = s.account_id WHERE s.active = 1 AND s.kind = 'expense'"
+                " AND NOT (s.ext_covered = 1 AND s.ext_force = 0)"
             ):
                 rate = 1.0 if sch["currency"] == self._currency else latest.get(sch["currency"])
                 if rate is None:
@@ -2050,7 +2089,7 @@ class Database:
                 "account_name": s["account_name"],
                 "partner_name": s["partner_name"],
             }
-            for s in self._schedule_list(active_only=True)
+            for s in self._schedule_list(active_only=True, counted_only=True)
             for occ in s["pending"]
             if occ["due"] <= today.isoformat()
         ]
