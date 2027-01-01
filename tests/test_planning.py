@@ -161,7 +161,8 @@ def test_cashflow_extra_items_and_ignored_schedules(database):
     assert bank["end"] == round(base["end"] - 25000, 2) and flow["unassigned"] == 4490
     assert bank["points"][0]["balance"] == round(bank["balance"] - 12000, 2)
     # amit a Rezsikövető kezel, az nem számít kétszer
-    c("ext_cover", {"items": [{"id": database.ids["s_net"], "name": "Internet"}]})
+    c("ext_sync", {"snapshot": {"status": "ok", "missing": [], "homes": [{"entry_id": "h", "name": "Ház", "accounts": [
+        {"sid": "n", "name": "Internet", "utility": "tavkozles", "category": "rezsi", "provider": "", "itemized": False, "items": [], "bills": [], "expected": []}]}]}})
     covered = next(a for a in c("cashflow", {"days": 30})["accounts"] if a["name"] == "Folyószámla")
     assert covered["end"] == round(base["end"] + 7990, 2)
     with pytest.raises(db.ValidationError):

@@ -49,6 +49,7 @@ class Summary:
             if occ["due"] <= today.isoformat()
         ]
         due.sort(key=lambda item: item["next_due"])
+        ext_due = self._ext_due()
         latest = self._latest_rates()
         missing = self._missing_rates()
         total_all = None
@@ -68,7 +69,9 @@ class Summary:
             "month_expense": _from_minor(sums.get("expense")),
             "month_income": _from_minor(sums.get("income")),
             "due": due,
-            "due_count": len(due),
+            # A Rezsikövető teendői: lejárt / ma esedékes számla, és a kifizetett, de még le nem könyvelt.
+            "ext_due": ext_due,
+            "due_count": len(due) + len(ext_due),
             # Nettó vagyon: számlák + eszközök − kötelezettségek (None, ha hiányzik hozzá árfolyam).
             "net_worth": self._summary_net_worth(today),
         }

@@ -32,6 +32,7 @@ READ_METHODS = {
     "entries",
     "budget_list",
     "ext_state",
+    "ext_items",
 }
 WRITE_METHODS = {
     "account_save",
@@ -46,7 +47,9 @@ WRITE_METHODS = {
     "schedule_delete",
     "schedule_confirm",
     "schedule_skip",
-    "ext_cover",
+    "ext_sync",
+    "ext_skip",
+    "ext_skip_clear",
     "schedule_ext_force",
     "backup_create",
     "tx_restore",
@@ -74,6 +77,9 @@ WRITE_METHODS = {
     "setting_save",
 }
 API_METHODS = READ_METHODS | WRITE_METHODS
+
+# Ezeket csak az integráció hívhatja, a panelről (websocketen) nem érhetők el.
+INTERNAL_METHODS = frozenset({"ext_sync"})
 
 # Ezek akkor is csak rendszergazdának járnak, ha a panel mindenkinek engedélyezve van:
 # a teljes adatállományt cserélik le, viszik ki, vagy véglegesen törölnek.

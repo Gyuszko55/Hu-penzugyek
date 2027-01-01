@@ -19,6 +19,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -34,7 +35,8 @@ from .const import (
     STATIC_URL,
     VERSION,
 )
-from .db import ADMIN_METHODS, API_METHODS, WRITE_METHODS, Database, ValidationError
+from .db import ADMIN_METHODS, API_METHODS, INTERNAL_METHODS, WRITE_METHODS, Database, ValidationError
+from .rezsi_source import async_snapshot
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -88,6 +90,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.warning("Az adatbázis ellenőrzése hibát talált: %s", "; ".join(health["problems"]))
 
     async def _update() -> dict[str, Any]:
+        # Az ütemezések változhattak: a párosítás a meglévő Rezsikövető-adatokkal frissül (ezek lekérése: _sync_rezsi).
+        await hass.async_add_executor_job(db.call, "ext_sync")
         return await hass.async_add_executor_job(db.call, "summary")
 
     coordinator = DataUpdateCoordinator(
@@ -152,16 +156,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         supports_response=SupportsResponse.OPTIONAL,
     )
 
+    async def _started(_hass: HomeAssistant) -> None:
+        """Induláskor a Rezsikövető később töltődhet be: az adatait a teljes indulás után vesszük át."""
+        await _async_sync_rezsi(hass)
+        await coordinator.async_refresh()
+        await _async_notify_due(hass, push=False)
+
+    async def _hourly(_now) -> None:
+        await _async_sync_rezsi(hass)
+        await coordinator.async_refresh()
+
     async def _daily(_now) -> None:
         try:
             await hass.async_add_executor_job(db.call, "backup_create", {"reason": "napi"})
         except Exception:  # noqa: BLE001 – a mentés hibája ne állítsa meg a napi frissítést
             _LOGGER.exception("A napi automatikus mentés nem sikerült")
+        await _async_sync_rezsi(hass)
         await coordinator.async_refresh()
         await _async_notify_due(hass, push=True)
 
     entry.async_on_unload(async_track_time_change(hass, _daily, hour=8, minute=0, second=0))
+    # Óránként, de nem egész órakor (akkor fut a legtöbb más automatizmus).
+    entry.async_on_unload(async_track_time_change(hass, _hourly, minute=17, second=0))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
+    entry.async_on_unload(async_at_started(hass, _started))
 
     await _async_notify_due(hass, push=False)
     return True
@@ -183,11 +201,41 @@ async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
 
 
+async def _async_sync_rezsi(hass: HomeAssistant) -> bool:
+    """A Rezsikövető friss adatainak átvétele; igaz, ha emiatt változott, mely saját ütemezések számítanak."""
+    snapshot = await async_snapshot(hass)
+    runtime = _runtime(hass)
+    if runtime is None:
+        return False  # közben leállították az integrációt
+    try:
+        result = await hass.async_add_executor_job(runtime.db.call, "ext_sync", {"snapshot": snapshot})
+    except Exception:  # noqa: BLE001 – a Rezsikövető nélkül is működnie kell mindennek
+        _LOGGER.exception("A Rezsikövető adatainak feldolgozása nem sikerült")
+        return False
+    return bool(result["changed"])
+
+
+def ext_digest(items: list[dict[str, Any]], today: str) -> str:
+    """A Rezsikövető teendői: fizetendő (lejárt, ma esedékes), illetve kifizetett, de még le nem könyvelt számlák."""
+    parts = []
+    for title, group in (
+        ("Rezsikövető – lejárt", [i for i in items if i["state"] == "open" and i["due"] < today]),
+        ("Rezsikövető – ma esedékes", [i for i in items if i["state"] == "open" and i["due"] >= today]),
+        ("Rezsikövető – kifizetve, könyvelésre vár", [i for i in items if i["state"] == "paid"]),
+    ):
+        if group:
+            total = sum(i["amount"] for i in group)
+            parts.append(f"**{title}** ({len(group)} tétel, {_money(total, group[0]['currency'])})")
+            parts += [f"- {i['due']}: {i['name']} – {_money(i['amount'], i['currency'])}" for i in group]
+    return "\n".join(parts)
+
+
+def _money(value: float, cur: str) -> str:
+    return f"{format(value, ',.0f').replace(',', ' ')} {cur}"
+
+
 def due_digest(due: list[dict[str, Any]], currency: str, today: str) -> str:
     """Az esedékes tételek két csoportban (lejárt, ma esedékes), csoportonként összeggel."""
-
-    def money(value: float, cur: str) -> str:
-        return f"{format(value, ',.0f').replace(',', ' ')} {cur}"
 
     parts = []
     for title, items in (
@@ -200,10 +248,10 @@ def due_digest(due: list[dict[str, Any]], currency: str, today: str) -> str:
         for item in items:
             cur = item.get("currency", currency)
             totals[cur] = totals.get(cur, 0) + item["amount"]
-        total = " + ".join(money(v, c) for c, v in totals.items())
+        total = " + ".join(_money(v, c) for c, v in totals.items())
         parts.append(f"**{title}** ({len(items)} tétel, {total})")
         parts += [
-            f"- {item['next_due']}: {item['name']} – {money(item['amount'], item.get('currency', currency))}"
+            f"- {item['next_due']}: {item['name']} – {_money(item['amount'], item.get('currency', currency))}"
             for item in items
         ]
     return "\n".join(parts)
@@ -215,12 +263,17 @@ async def _async_notify_due(hass: HomeAssistant, push: bool) -> None:
     if runtime is None or not runtime.coordinator.data:
         return
     due = runtime.coordinator.data.get("due", [])
-    if not due:
+    ext_due = runtime.coordinator.data.get("ext_due", [])
+    if not due and not ext_due:
         persistent_notification.async_dismiss(hass, NOTIFICATION_ID)
         return
-    rows = due_digest(due, runtime.currency, dt_util.now().date().isoformat())
+    today = dt_util.now().date().isoformat()
+    rows = "\n".join(part for part in (due_digest(due, runtime.currency, today), ext_digest(ext_due, today)) if part)
+    heads = ([f"{len(due)} ütemezett tétel vár megerősítésre"] if due else []) + (
+        [f"{len(ext_due)} számla a Rezsikövetőből"] if ext_due else [])
+    head = ", ".join(heads)
     message = (
-        f"{len(due)} ütemezett tétel vár megerősítésre:\n{rows}\n\n"
+        f"{head}:\n{rows}\n\n"
         f"[Megnyitás](/{PANEL_URL})"
     )
     persistent_notification.async_create(
@@ -237,7 +290,7 @@ async def _async_notify_due(hass: HomeAssistant, push: bool) -> None:
         service,
         {
             "title": "Pénzügyek – esedékes tételek",
-            "message": f"{len(due)} ütemezett tétel vár megerősítésre.\n{rows.replace('**', '')}",
+            "message": f"{head}.\n{rows.replace('**', '')}",
         },
     )
 
@@ -262,7 +315,17 @@ async def ws_call(
         connection.send_error(msg["id"], "unauthorized", "Nincs jogosultságod ehhez.")
         return
     method = msg["method"]
-    if method not in API_METHODS:
+    if method == "ext_refresh":
+        # A Rezsikövető friss állapota (a panel nyitásakor, hogy az ott imént fizetettnek jelölt számla is látszódjon).
+        changed = await _async_sync_rezsi(hass)
+        if (runtime := _runtime(hass)) is None:
+            connection.send_error(msg["id"], "not_ready", "Az integráció nincs betöltve.")
+            return
+        result = await hass.async_add_executor_job(runtime.db.call, "ext_items")
+        connection.send_result(msg["id"], {**result, "changed": changed})
+        hass.async_create_task(runtime.coordinator.async_refresh())
+        return
+    if method not in API_METHODS or method in INTERNAL_METHODS:
         connection.send_error(msg["id"], "unknown_method", f"Ismeretlen művelet: {method}")
         return
     if method in ADMIN_METHODS and not connection.user.is_admin:

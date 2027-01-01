@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -173,6 +173,9 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS ext_booked (
     key TEXT PRIMARY KEY,
     tx_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ext_skipped (
+    key TEXT PRIMARY KEY
 );
 CREATE TABLE IF NOT EXISTS ext_links (
     key TEXT PRIMARY KEY,

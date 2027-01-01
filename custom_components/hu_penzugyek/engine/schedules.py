@@ -79,24 +79,6 @@ class Schedules:
         out.sort(key=lambda s: (not s["active"], s["due"] or "9999", _sort_key(s["name"])))
         return out
 
-    def _ext_cover(self, items: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-        """Mely saját ütemezéseket kezeli a Rezsikövető (a panel állapítja meg név és partner alapján).
-
-        A Rezsikövető adatainak van elsőbbsége: az így megjelölt ütemezés nem számít az esedékes
-        tételek, az előrejelzés, a költségkeretek és az értesítés közé, amíg a jelölés él.
-        """
-        want = {int(i["id"]): str(i.get("name") or "")[:120] for i in (items or [])}
-        changed = 0
-        for r in self._q("SELECT id, ext_covered, ext_name FROM schedules"):
-            covered = 1 if r["id"] in want else 0
-            name = want.get(r["id"], "")
-            if covered != r["ext_covered"] or name != r["ext_name"]:
-                self._conn.execute(
-                    "UPDATE schedules SET ext_covered=?, ext_name=? WHERE id=?", (covered, name, r["id"])
-                )
-                changed += 1
-        return {"changed": changed}
-
     def _schedule_ext_force(self, id: int, force: bool = True) -> dict[str, Any]:
         """Rezsikövető által kezelt ütemezés: mégis itt számítson (vagy újra a Rezsikövető kezelje)."""
         if not self._one("SELECT 1 FROM schedules WHERE id=?", (int(id),)):

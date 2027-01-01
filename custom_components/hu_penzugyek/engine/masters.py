@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 from ..core.exceptions import ValidationError
-from .common import MASTER_TABLES, PATH_SEP, SETTING_KEYS, _opt_int, _sort_key
+from .common import MASTER_TABLES, PATH_SEP, SETTING_KEYS, _opt_int, _parse_date, _sort_key
 
 
 class Masters:
@@ -169,6 +169,8 @@ class Masters:
         if key not in SETTING_KEYS:
             raise ValidationError("Ismeretlen beállítás.")
         value = str(value or "").strip()
+        if key == "rezsi_from":
+            value = _parse_date(value, "kezdőnap").isoformat()
         if value:
             self._conn.execute(
                 "INSERT OR REPLACE INTO settings (key, value) VALUES (?,?)", (key, value)

@@ -23,7 +23,9 @@ ACCOUNT_TYPES = ("bank", "cash", "card", "credit", "savings", "other")
 TX_STATUSES = ("PN", "UR", "CL", "RC")
 
 
-SETTING_KEYS = ("rezsi_home",)  # a Rezsikövető figyelembe vett háztartása (entry_id); hiányában mind
+# rezsi_home: a Rezsikövető figyelembe vett háztartása (entry_id), hiányában mind;
+# rezsi_from: az ettől a naptól kifizetett számlákat kínáljuk könyvelésre
+SETTING_KEYS = ("rezsi_home", "rezsi_from")
 
 
 MASTER_TABLES = ("partners", "cost_centers", "categories", "locations")

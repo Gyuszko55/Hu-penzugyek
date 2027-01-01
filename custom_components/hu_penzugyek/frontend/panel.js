@@ -92,14 +92,6 @@ const IB = {
   calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',
 };
 // A Rezsikövető közműfajtáihoz tartozó szavak (ékezet nélkül): ezekről ismerhető fel a saját ütemezés.
-const REZSI_WORDS = {
-  villany: ["aram", "villany", "villamos"],
-  gaz: ["gaz", "foldgaz"],
-  viz: ["viz", "csatorna", "vizdij"],
-  tavho: ["tavho", "tavfutes"],
-  hulladek: ["hulladek", "szemet", "szemetdij"],
-  kozos: ["kozoskoltseg"],
-};
 // Egy feltöltött fájl legfeljebb ekkora lehet: base64-ben egy websocket-üzenetbe kell férnie (4 MiB).
 const MAX_UPLOAD = 2500000;
 const WEALTH_KIND = {
@@ -516,7 +508,7 @@ class HuPenzugyekPanel extends HTMLElement {
       d.wealth = await this._api("wealth_list");
     } else if (this._view === "budget") {
       // A keretek előrejelzése függ attól, mely ütemezéseket kezeli a Rezsikövető.
-      await this._loadRezsi(true);
+      await this._loadRezsi();
       if (this._budgetMonth && this._budgetMonth !== this._boot.summary.today.slice(0, 7)) {
         d.budgets = await this._api("budget_list", { month: this._budgetMonth });
       }
@@ -528,16 +520,12 @@ class HuPenzugyekPanel extends HTMLElement {
       d.sched = await this._api("schedule_list");
       d.forecast = await this._api("forecast", { until: iso(until) });
       // Cash-flow: a saját ütemezések mellett a Rezsikövető fizetendői is, ha ismert, melyik számláról mennek.
-      const links = (this._rezsi && this._rezsi.links) || {};
-      const extra = ((this._rezsi && this._rezsi.items) || []).map((it) => ({
-        date: it.due,
-        amount: it.amount,
-        name: it.name,
-        account_id: (links[it.linkKey || `${it.entry_id}:${it.sid}`] || {}).account_id || null,
-      }));
+      const extra = ((this._rezsi && this._rezsi.items) || [])
+        .filter((it) => !it.forced && !it.maybe)
+        .map((it) => ({ date: it.due, amount: it.amount, name: it.name, account_id: it.account_id || null }));
       d.cashflow = await this._api("cashflow", { days: this._cfDays || 90, extra });
     } else if (this._view === "master") {
-      await this._loadRezsi(true);
+      await this._loadRezsi();
       d.backups = (await this._api("backup_list")).items;
       d.audit = await this._api("audit_list", { limit: this._auditLimit || 20 });
       d.batches = await this._api("bank_batches", { limit: 5 });
@@ -2879,119 +2867,19 @@ class HuPenzugyekPanel extends HTMLElement {
   }
 
   // ---------------------------------------------------------- Rezsikövető
-  // Ha a Rezsikövető (hu_rezsi) integráció is fut, a fizetendő számlákat onnan vesszük át:
-  // azok az adatok az elsődlegesek, a saját ütemezés csak arra kell, ami ott nincs.
-  async _loadRezsi(light) {
+  // Ha a Rezsikövető (hu_rezsi) integráció is fut, a fizetendő számlákat onnan vesszük át: azok az adatok az
+  // elsődlegesek, a saját ütemezés csak arra kell, ami ott nincs. A párosítást és a számlák figyelését a háttér
+  // végzi (engine/rezsi.py), így az értesítés, a szenzorok és a keretek nyitott panel nélkül is ugyanezt látják.
+  async _loadRezsi() {
     this._rezsi = null;
-    const components = (this._hass.config && this._hass.config.components) || [];
-    if (!components.includes("hu_rezsi")) {
-      await this._syncCover(null);
-      return;
-    }
     try {
-      const [adat, ext] = await Promise.all([this._hass.callWS({ type: "hu_rezsi/adatok" }), this._api("ext_state")]);
-      const end = new Date(`${this._boot.summary.today}T00:00:00`);
-      end.setDate(end.getDate() + HORIZON_DAYS);
-      const limit = iso(end);
-      const items = [];
-      const allHomes = (adat.haztartasok || []).map((h) => ({ entry_id: h.entry_id, nev: h.nev }));
-      // Törzsadatok → Rezsikövető: a kiválasztott háztartás számít; „Mind” (vagy már nem létező) esetén az összes.
-      const chosen = (this._boot.settings || {}).rezsi_home || "";
-      const known = allHomes.some((h) => h.entry_id === chosen);
-      const homes = (adat.haztartasok || []).filter((h) => !chosen || !known || h.entry_id === chosen);
-      await this._syncCover(homes);
-      if (light) {
-        this._rezsi = { items: [], links: {}, homes: homes.length, allHomes, chosen, missing: Boolean(chosen) && !known };
-        return;
-      }
-      for (const home of homes) {
-        const kim = await this._hass.callWS({ type: "hu_rezsi/szamla_kimutatas", entry_id: home.entry_id });
-        const meta = {};
-        (home.fiokok || []).forEach((f) => {
-          meta[f.sid] = f;
-        });
-        for (const f of kim.fiokok || []) {
-          const m = meta[f.sid] || {};
-          const group = f.kozmu === "elofizetes" ? "elofizetes" : (m.kategoria || "rezsi") === "rezsi" ? "rezsi" : "egyeb";
-          const tetelek = {};
-          (m.tetelek || []).forEach((t) => {
-            tetelek[t.kulcs] = t;
-          });
-          const base = { entry_id: home.entry_id, home: home.nev, sid: f.sid, fiok: f.nev, group, partner: f.szolgaltato || f.nev };
-          for (const x of f.szamlak || []) {
-            const amount = Number(x.penztar_osszeg) || 0;
-            const key = `${home.entry_id}:${f.sid}:${x.sorszam}`;
-            if (amount <= 0 || ext.booked[key]) continue;
-            const fz = x.fizetes || {};
-            // Az előfizetéses fiók tételeiből előállított bizonylat sorszáma: T-<tétel>-ÉÉÉÉ-HH
-            const tm = /^T-(.+)-\d{4}-\d{2}$/.exec(x.sorszam);
-            const tetel = tm ? tetelek[tm[1]] : null;
-            const item = {
-              ...base,
-              key,
-              linkKey: `${home.entry_id}:${f.sid}${tm ? `:${tm[1]}` : ""}`,
-              sorszam: x.sorszam,
-              amount,
-              name: tetel && tetel.nev ? tetel.nev : f.nev,
-              partner: (tetel && tetel.szolgaltato) || base.partner,
-            };
-            // Csak a ki nem fizetett számlák: a lejártak mind, a többi a következő 30 napból.
-            if (x.penztar_jelleg === "nyitott") {
-              const due = String(fz.utemezett || fz.hatarido || x.hatarido || x.kelte).slice(0, 10);
-              if (due <= limit) items.push({ ...item, state: "open", due });
-            }
-          }
-          for (const v of f.varhato || []) {
-            const amount = Number(v.penztar_osszeg !== undefined && v.penztar_osszeg !== null ? v.penztar_osszeg : v.osszeg) || 0;
-            const due = String(v.hatarido || v.kelte).slice(0, 10);
-            if (amount <= 0 || due > limit) continue;
-            items.push({ ...base, state: "expected", key: null, amount, name: v.nev || f.nev, due });
-          }
-        }
-      }
-      items.sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.name.localeCompare(b.name, "hu")));
-      this._rezsi = { items, links: ext.links || {}, homes: homes.length, allHomes, chosen, missing: Boolean(chosen) && !known };
+      const r = await this._api("ext_refresh");
+      // Más ütemezések számítanak, mint eddig: az esedékes tételek és a keretek újra kellenek.
+      if (r.changed) this._boot = await this._api("bootstrap");
+      if (r.present) this._rezsi = { ...r, error: r.error || "" };
     } catch (err) {
-      this._rezsi = { error: (err && err.message) || String(err), items: [], links: {}, homes: 0, allHomes: [], chosen: "" };
+      this._rezsi = { error: (err && err.message) || String(err), items: [], homes: 0, all_homes: [], chosen: "" };
     }
-  }
-
-  // A Rezsikövető adatainak van elsőbbsége: ha egy saját ütemezés ugyanarra szól, mint a Rezsikövető
-  // egyik fiókja vagy előfizetés-tétele (név vagy szolgáltató egyezik), az itt nem számít.
-  async _syncCover(homes) {
-    const sched = await this._api("schedule_list");
-    const norm = (t) =>
-      String(t || "")
-        .normalize("NFKD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, "");
-    const names = [];
-    const words = [];
-    (homes || []).forEach((h) =>
-      (h.fiokok || []).forEach((f) => {
-        [f.nev, f.szolgaltato].forEach((t) => t && names.push({ key: norm(t), label: f.nev }));
-        // A közmű fajtája is azonosít: a „MVM Áram” ütemezés a villanyfiókra szól.
-        (REZSI_WORDS[f.kozmu] || []).forEach((w) => words.push({ key: w, label: f.nev }));
-        (f.tetelek || []).forEach((t) => [t.nev, t.szolgaltato].forEach((x) => x && names.push({ key: norm(x), label: t.nev || f.nev })));
-      })
-    );
-    const same = (a, b) => Boolean(a) && Boolean(b) && (a === b || (Math.min(a.length, b.length) >= 4 && (a.includes(b) || b.includes(a))));
-    const items = [];
-    sched
-      .filter((s) => s.kind === "expense")
-      .forEach((s) => {
-        const mine = [norm(s.name), norm(s.partner_name)];
-        const tokens = `${s.name || ""} ${s.partner_name || ""}`.split(/[^\p{L}\p{N}]+/u).map(norm);
-        const hit = names.find((n) => mine.some((m) => same(m, n.key))) || words.find((w) => tokens.includes(w.key));
-        if (hit) items.push({ id: s.id, name: hit.label });
-      });
-    const now = sched.filter((s) => s.ext_covered).map((s) => `${s.id}:${s.ext_name}`).sort().join("|");
-    const want = items.map((i) => `${i.id}:${String(i.name).slice(0, 120)}`).sort().join("|");
-    if (now === want) return;
-    await this._api("ext_cover", { items });
-    // Az esedékes tételek és a keretek ettől függnek: az alapadatok újra kellenek.
-    this._boot = await this._api("bootstrap");
   }
 
   _rezsiSettingsCard() {
@@ -3002,8 +2890,8 @@ class HuPenzugyekPanel extends HTMLElement {
     }
     const options =
       `<option value="">Mind</option>` +
-      r.allHomes
-        .map((h) => `<option value="${esc(h.entry_id)}" ${h.entry_id === r.chosen ? "selected" : ""}>${esc(h.nev)}</option>`)
+      r.all_homes
+        .map((h) => `<option value="${esc(h.entry_id)}" ${h.entry_id === r.chosen ? "selected" : ""}>${esc(h.name)}</option>`)
         .join("");
     const missing = r.missing
       ? `<div class="warn">A korábban kiválasztott háztartás már nincs meg a Rezsikövetőben, ezért most mind számít.</div>`
@@ -3028,7 +2916,9 @@ class HuPenzugyekPanel extends HTMLElement {
         }`
       : "";
     return `<div class="card"><h2>Rezsikövető</h2>
-      <label>Háztartás<select data-set="rezsi_home">${options}</select></label>${handled}
+      <label>Háztartás<select data-set="rezsi_home">${options}</select></label>
+      <label>Kifizetett számlák könyvelése ettől a naptól<input type="date" data-set="rezsi_from" value="${esc(r.since || "")}"></label>
+      ${r.skipped ? `<div class="s">${r.skipped} számla „nem kell könyvelni” jelöléssel. <span class="link" data-act="rz-unskip">Visszaállítás</span></div>` : ""}${handled}
       <div class="s" style="margin-top:6px">Ennek a háztartásnak a fizetendő számlái jelennek meg az Ütemezett fülön. „Mind” esetén a Rezsikövető összes háztartása számít.</div>
       ${missing}</div>`;
   }
@@ -3036,13 +2926,16 @@ class HuPenzugyekPanel extends HTMLElement {
   _rezsiHint() {
     const r = this._rezsi;
     if (!r || r.error) return "";
-    const open = r.items.filter((i) => i.state === "open");
-    if (!open.length) return "";
+    const open = r.items.filter((i) => i.state === "open" && !i.forced);
+    const paid = r.items.filter((i) => i.state === "paid" && !i.forced);
+    if (!open.length && !paid.length) return "";
     const late = open.filter((i) => i.due < this._boot.summary.today).length;
-    const parts = [`${open.length} fizetendő számla${late ? `, ebből ${late} lejárt` : ""}`];
+    const parts = [];
+    if (open.length) parts.push(`${open.length} fizetendő számla${late ? `, ebből ${late} lejárt` : ""}`);
+    if (paid.length) parts.push(`${paid.length} kifizetett számla könyvelésre vár`);
     return `<div class="card"><div class="row click" data-act="nav" data-view="sched">
       <div class="grow"><div class="t"><b>Rezsikövető</b></div><div class="s">${parts.join(" · ")}</div></div>
-      <div class="amt">${this._money(open.reduce((a, i) => a + i.amount, 0), "HUF")}</div></div></div>`;
+      <div class="amt">${this._money([...open, ...paid].reduce((a, i) => a + i.amount, 0), "HUF")}</div></div></div>`;
   }
 
   _rezsiCard() {
@@ -3057,18 +2950,24 @@ class HuPenzugyekPanel extends HTMLElement {
       const home = r.homes > 1 ? ` · ${esc(it.home)}` : "";
       const status =
         it.state === "open"
-          ? `${this._occStatus({ date: it.due, due: it.due, moved: false })} · ${esc(it.sorszam)}`
+          ? `${this._occStatus({ date: it.due, due: it.due, moved: false })} · ${esc(it.number)}`
           : it.state === "paid"
-            ? `kifizetve: ${esc(it.due)} · ${esc(it.sorszam)}`
+            ? `kifizetve: ${esc(it.due)} · ${esc(it.number)}`
             : `${esc(it.due)} · várható, a számla még nem érkezett meg`;
       const button =
         it.state === "expected"
           ? `<span class="badge">várható</span>`
-          : `<button class="btn ${it.state === "open" && it.due <= this._boot.summary.today ? "primary" : ""}" data-act="rz-confirm" data-i="${i}">${it.state === "paid" ? "Könyvelés" : "Megerősítés"}</button>`;
+          : `<button class="btn ${it.state === "paid" || it.due <= this._boot.summary.today ? "primary" : ""}" data-act="rz-confirm" data-i="${i}">${it.state === "paid" ? "Könyvelés" : "Megerősítés"}</button>`;
+      const notes = [];
+      if (it.forced) notes.push("A saját ütemezésed számít helyette.");
+      if (it.maybe)
+        notes.push(`Talán már megvan: ${esc(it.maybe.date)}, ${M(it.maybe.amount)}. <span class="link" data-act="rz-link" data-i="${i}">Ez az, összekötöm</span>`);
+      if (it.state === "paid") notes.push(`<span class="link" data-act="rz-skip" data-i="${i}">Nem kell könyvelni</span>`);
+      const note = notes.length ? `<div class="s">${notes.join(" · ")}</div>` : "";
       return `<div class="row"><div class="grow">
           <div style="display:flex;gap:10px"><div class="grow t">${esc(it.name)}</div><div class="amt neg">−${M(it.amount)}</div></div>
           <div class="s">${status}</div>
-          <div class="s t">${esc([...new Set([it.fiok, it.partner])].filter((x) => x && x !== it.name).join(" · "))}${home}</div></div>${button}</div>`;
+          <div class="s t">${esc([...new Set([it.account, it.partner])].filter((x) => x && x !== it.name).join(" · "))}${home}</div>${note}</div>${button}</div>`;
     };
     const pending = r.items.filter((i) => i.state !== "paid");
     const groups = [
@@ -3083,25 +2982,30 @@ class HuPenzugyekPanel extends HTMLElement {
           ${list.map(row).join("")}`;
       })
       .join("");
+    const paid = r.items.filter((i) => i.state === "paid");
+    const paidCard = paid.length
+      ? `<div class="card"><h2>Kifizetve, könyvelésre vár</h2>
+          <div class="s">A Rezsikövető szerint ezek már ki vannak fizetve (pl. beszedéssel), de itt még nincs bizonylatuk, ezért az egyenlegből hiányoznak.</div>
+          ${paid.map(row).join("")}</div>`
+      : "";
     const scope =
-      r.allHomes.length > 1
-        ? `<div class="s">Háztartás: <b>${esc(r.homes === 1 ? (r.allHomes.find((h) => h.entry_id === r.chosen) || {}).nev : "mind")}</b> (a Törzsadatok fülön választható)</div>`
+      r.all_homes.length > 1
+        ? `<div class="s">Háztartás: <b>${esc(r.homes === 1 ? (r.all_homes.find((h) => h.entry_id === r.chosen) || {}).name : "mind")}</b> (a Törzsadatok fülön választható)</div>`
         : "";
-    return `<div class="card"><h2>Rezsikövető – fizetendők</h2>${scope}
+    return `${paidCard}<div class="card"><h2>Rezsikövető – fizetendők</h2>${scope}
       <div class="s">A Rezsikövető ki nem fizetett számlái: a lejártak és a következő ${HORIZON_DAYS} napban esedékesek. Ami itt szerepel, ahhoz nem kell saját ütemezés.</div>
       ${groups || `<div class="empty">Nincs lejárt vagy ${HORIZON_DAYS} napon belül esedékes számla.</div>`}</div>`;
   }
 
   _rezsiConfirm(it) {
-    const link = this._rezsi.links[it.linkKey] || {};
     this._openTx("tx", {
       kind: "expense",
       date: it.state === "paid" ? it.due : today(),
-      account_id: link.account_id || undefined,
+      account_id: it.account_id || undefined,
       partner_name: it.partner,
       amount: it.amount,
       note: it.name !== it.partner ? it.name : "",
-      lines: [{ category_id: link.category_id || "", cost_center_id: link.cost_center_id || "", amount: it.amount, note: "" }],
+      lines: [{ category_id: it.category_id || "", cost_center_id: it.cost_center_id || "", amount: it.amount, note: "" }],
     });
     this._dlg.title = `${it.state === "paid" ? "Könyvelés" : "Megerősítés"}: ${it.name}`;
     this._dlg.touched = false;
@@ -3115,18 +3019,18 @@ class HuPenzugyekPanel extends HTMLElement {
       d.ext.state === "open"
         ? `<label class="check"><input type="checkbox" data-x="markPaid" ${d.ext.markPaid ? "checked" : ""}> Jelölje fizetettnek a Rezsikövetőben is</label>`
         : "";
-    return `<div class="s">Rezsikövető: ${esc(d.ext.fiok)} · ${esc(d.ext.sorszam)}. Mentés után a számla eltűnik a fizetendők közül, a választott számla, kategória és költséghely pedig megjegyződik ehhez a fiókhoz.</div>${box}`;
+    return `<div class="s">Rezsikövető: ${esc(d.ext.account)} · ${esc(d.ext.number)}. Mentés után a számla eltűnik a fizetendők közül, a választott számla, kategória és költséghely pedig megjegyződik ehhez a fiókhoz.</div>${box}`;
   }
 
   async _bookExt(ext, txId, paidOn) {
-    await this._api("ext_book", { key: ext.key, tx_id: txId, link_key: ext.linkKey });
+    await this._api("ext_book", { key: ext.key, tx_id: txId, link_key: ext.link_key });
     if (ext.state !== "open" || !ext.markPaid) return;
     try {
       await this._hass.callWS({
         type: "hu_rezsi/fizetes",
         entry_id: ext.entry_id,
         sid: ext.sid,
-        sorszam: ext.sorszam,
+        sorszam: ext.number,
         fizetve: true,
         datum: paidOn,
       });
@@ -3750,6 +3654,23 @@ class HuPenzugyekPanel extends HTMLElement {
         if (s) this._openTx("sched", s);
         break;
       }
+      case "rz-link":
+      case "rz-skip": {
+        const item = this._rezsi && this._rezsi.items[Number(el.dataset.i)];
+        if (!item) break;
+        this._run(async () => {
+          if (act === "rz-skip") await this._api("ext_skip", { key: item.key });
+          else await this._api("ext_book", { key: item.key, tx_id: item.maybe.tx_id, link_key: item.link_key });
+          await this._load();
+        });
+        break;
+      }
+      case "rz-unskip":
+        this._run(async () => {
+          await this._api("ext_skip_clear");
+          await this._load();
+        });
+        break;
       case "rz-confirm": {
         const item = this._rezsi && this._rezsi.items[Number(el.dataset.i)];
         if (item) this._rezsiConfirm(item);

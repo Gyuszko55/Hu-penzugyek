@@ -152,7 +152,7 @@ class BudgetSensor(_Base):
 
 
 class DueSensor(_Base):
-    """A megerősítésre váró ütemezett tételek száma."""
+    """A teendők száma: megerősítésre váró ütemezett tételek és a Rezsikövető esedékes vagy könyvelendő számlái."""
 
     _attr_name = "Esedékes tételek"
     _attr_icon = "mdi:calendar-alert"
@@ -167,4 +167,5 @@ class DueSensor(_Base):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"items": (self.coordinator.data or {}).get("due", [])}
+        data = self.coordinator.data or {}
+        return {"items": data.get("due", []), "rezsikoveto": data.get("ext_due", [])}

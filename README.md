@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 1.1.1
+Verzió: 1.2.0
 
 ## Képernyőképek
 
@@ -75,6 +75,11 @@ a lejártak mind, a többi a következő 30 napból. Egy sor lehet:
   (partner, összeg), és kérésre a Rezsikövetőben is fizetettnek jelöli a számlát;
 - **várható**: a számla még nem érkezett meg, csak tájékoztatás.
 
+A **Kifizetve, könyvelésre vár** kártyán azok a számlák állnak, amelyeket a Rezsikövető már kifizetettnek tud (beszedés,
+bankkártya vagy ottani jelölés), de itt még nincs bizonylatuk. A **Könyvelés** kitöltött bizonylatot nyit; ha
+valószínűleg már rögzítetted, az „Ez az, összekötöm” a meglévőhöz köti; a „Nem kell könyvelni” leveszi a listáról
+(a Törzsadatok fülön visszaállítható). Hogy melyik naptól kifizetett számlák jelenjenek meg, ugyanott állítható.
+
 A saját ütemezések listája ugyanígy alapból a lejárt és a következő 30 napban esedékes tételeket mutatja;
 a teljes lista (a lezártakkal) a lista alján kérhető.
 
@@ -83,7 +88,7 @@ Több háztartásnál a **Törzsadatok** fül „Rezsikövető” kártyáján v
 
 A mentett bizonylat számlája, kategóriája és költséghelye megjegyződik az adott fiókhoz (előfizetésnél a
 tételhez), így legközelebb már ki van töltve. A lekönyvelt számla eltűnik a listából; ha a bizonylatot
-törlöd, újra megjelenik. A Rezsikövetőben már kifizetett számlák itt nem jelennek meg.
+törlöd, újra megjelenik.
 
 ## Számlák és bizonylatlista
 
@@ -237,7 +242,7 @@ mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
   ütemezett tételekből számolt egyenleg 30, 90 vagy 180 napra, a legalacsonyabb ponttal és annak okával.
   Figyelmeztet, ha egy számlán nem lesz fedezet (hitelkártyánál a hitelkeretig). A lejárt tételek a mai
   napra számítanak. A Rezsikövető ki nem fizetett számlái is beleszámítanak, ha már ismert, melyik
-  számláról szoktad fizetni őket (ez az első könyvelésükkor jegyződik meg).
+  számláról szoktad fizetni őket (a párosított ütemezésből vagy az első könyvelésükből).
 
 ## Csatolmányok
 
@@ -328,7 +333,7 @@ Ha a Rezsikövető (`hu_rezsi`) is fut, a fizetendő számlák onnan jönnek. Az
 számít**, ha ugyanarra szól, mint a Rezsikövető egy fiókja vagy előfizetés-tétele: nem vár megerősítésre,
 és kimarad az előrejelzésből, a költségkeretek várható értékéből, az értesítésből és a szenzorokból.
 
-Az egyezést a panel állapítja meg: a fiók vagy a tétel neve, illetve a szolgáltató egyezik az ütemezés
+Az egyezést a háttér állapítja meg (induláskor, óránként és a panel nyitásakor): a fiók vagy a tétel neve, illetve a szolgáltató egyezik az ütemezés
 nevével vagy partnerével, vagy az ütemezés nevében szerepel a közmű fajtája (áram, villany, gáz, víz,
 csatorna, távhő, hulladék, szemét). Az Ütemezett fülön ezek egyáltalán nem jelennek meg. A listájuk
 a Törzsadatok fül Rezsikövető kártyáján nyitható le; ha egy találat téves, ott a „Mégis itt” gombbal
@@ -352,9 +357,9 @@ data:
 ```
 
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
-darabszámmal és végösszeggel.
+darabszámmal és végösszeggel; utánuk a Rezsikövető lejárt, ma esedékes és könyvelésre váró számláit.
 
-## Ismert korlátok (1.1.1)
+## Ismert korlátok (1.2.0)
 
 - **Mi van gépi teszttel ellenőrizve, és mi nincs.** A számolás, a mentés, a visszaállítás, az
   importálás és a régi adatbázisok frissítése automatikus teszteken fut. A Home Assistanttal való

@@ -1,5 +1,19 @@
 # Változások
 
+## 1.2.0
+
+- **Kifizetett számla sem vész el:** amit a Rezsikövető magától kifizetettnek vesz (beszedés, bankkártya), vagy amit
+  ott jelölsz fizetettnek, az itt „Kifizetve, könyvelésre vár” kártyán marad, amíg bizonylat nem készül róla. Ha
+  hasonló bizonylat már van, összeköthető vele; ha nem kell ide, „Nem kell könyvelni”. Kezdőnapja a Törzsadatoknál
+  állítható (alapból az első használat hónapjának eleje).
+- **A Rezsikövető figyelése a háttérben fut** (induláskor, óránként, a napi értesítés előtt és a panel nyitásakor): az
+  „Esedékes tételek” szenzor, az értesítés és a költségkeretek nyitott panel nélkül is tudnak a számláiról.
+- **Pontosabb párosítás:** a fiók szolgáltatójának neve is azonosít; egy szolgáltató több díjánál a tétel neve, majd az
+  összeg dönt. Az előfizetéses fiók gyűjtőneve már nem jelent egyezést.
+- A könyvelés a párosított saját ütemezés számláját és kategóriáját ajánlja fel, amíg nincs megjegyzett besorolás.
+- Költségkeret: a Rezsikövetőből könyvelt számla nem számít napi ütemű költésnek, ezért nem torzítja az előrejelzést.
+- Adatbázisséma: 19; frissítés előtt mentés készül.
+
 ## 1.1.1
 
 - Nyitóképernyő: új háttérkép (lebegő bankjegyek fényképszerű képe, `frontend/hatter.jpg`) a rajzolt

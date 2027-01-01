@@ -29,7 +29,7 @@ class Budgets:
         """Havi keretek az adott hónap költésével és a várható hó végi összeggel.
 
         A várható összeg: az eddigi költés + a hónapban még esedékes ütemezett
-        tételek + az eseti (nem ütemezésből származó) költés napi üteme a hátralévő
+        tételek és Rezsikövető-számlák + az eseti (nem ezekből származó) költés napi üteme a hátralévő
         napokra. Így a havonta egyszer fizetett rezsi nem torzítja az előrejelzést.
         """
         today = self._today()
@@ -57,6 +57,8 @@ class Budgets:
                         planned_lines.append(
                             (ln.get("category_id"), ln.get("cost_center_id"), ln["amount"] * rate)
                         )
+            # A Rezsikövető még le nem könyvelt számlái (a párosított ütemezések helyett).
+            planned_lines += self._ext_planned(first, last)
 
         out = []
         for bud in self._q("SELECT * FROM budgets ORDER BY archived, name COLLATE NOCASE"):
@@ -131,7 +133,7 @@ class Budgets:
             marks = ",".join("?" * len(covered))
             cc_where = f" AND l.cost_center_id IN ({','.join('?' * len(cc_ids))})" if cc_ids else ""
             for r in self._q(
-                f"SELECT t.schedule_id IS NOT NULL AS scheduled, SUM({_CONVERT}) AS total"
+                f"SELECT (t.schedule_id IS NOT NULL OR t.id IN (SELECT tx_id FROM ext_booked)) AS scheduled, SUM({_CONVERT}) AS total"
                 f" {_REPORT_FROM} WHERE t.kind = 'expense' AND t.date >= ? AND t.date <= ?"
                 f" AND l.category_id IN ({marks}){cc_where} GROUP BY scheduled",
                 [self._currency, first.isoformat(), last.isoformat(), *covered, *cc_ids],

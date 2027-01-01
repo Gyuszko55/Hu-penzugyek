@@ -54,10 +54,12 @@ class FakeCoordinator:
 
 class FakeHass:
     def __init__(self, folder):
+        self.rezsi_entries = []
         self.data, self.fired, self.tasks, self.services_registered, self.notifications = {}, [], [], {}, []
         self.config = types.SimpleNamespace(path=lambda name: str(folder / name), currency="HUF")
         self.http = types.SimpleNamespace(async_register_static_paths=self._noop)
-        self.config_entries = types.SimpleNamespace(async_forward_entry_setups=self._noop, async_unload_platforms=self._true, async_reload=self._noop)
+        self.config_entries = types.SimpleNamespace(async_forward_entry_setups=self._noop, async_unload_platforms=self._true, async_reload=self._noop,
+                                                    async_entries=lambda domain: self.rezsi_entries)
         self.bus = types.SimpleNamespace(async_fire=lambda kind, data=None: self.fired.append((kind, data)))
         self.services = types.SimpleNamespace(
             async_register=lambda domain, name, handler, **k: self.services_registered.__setitem__((domain, name), handler),
@@ -109,10 +111,10 @@ class FakeConnection:
 @pytest.fixture
 def integration(monkeypatch):
     """Az integráció modulja helyettesítő Home Assistant-modulokkal betöltve."""
-    daily = {}
+    daily, hourly, started = {}, {}, {}
     for name in ("voluptuous", "homeassistant", "homeassistant.components", "homeassistant.components.http", "homeassistant.config_entries",
                  "homeassistant.const", "homeassistant.core", "homeassistant.exceptions", "homeassistant.helpers", "homeassistant.helpers.config_validation",
-                 "homeassistant.helpers.dispatcher", "homeassistant.helpers.event", "homeassistant.helpers.update_coordinator", "homeassistant.util",
+                 "homeassistant.helpers.dispatcher", "homeassistant.helpers.event", "homeassistant.helpers.start", "homeassistant.helpers.update_coordinator", "homeassistant.util",
                  "homeassistant.util.dt"):
         if name == "voluptuous" and importlib.util.find_spec("voluptuous"):
             continue
@@ -135,7 +137,8 @@ def integration(monkeypatch):
     components.frontend = types.SimpleNamespace(async_remove_panel=lambda hass, url: hass.data.pop("panel", None))
     sys.modules["homeassistant.helpers.update_coordinator"].DataUpdateCoordinator = FakeCoordinator
     sys.modules["homeassistant.helpers.dispatcher"].async_dispatcher_send = lambda hass, signal: None
-    sys.modules["homeassistant.helpers.event"].async_track_time_change = lambda hass, func, **when: daily.update(func=func, when=when) or (lambda: None)
+    sys.modules["homeassistant.helpers.event"].async_track_time_change = lambda hass, func, **when: (daily if "hour" in when else hourly).update(func=func, when=when) or (lambda: None)
+    sys.modules["homeassistant.helpers.start"].async_at_started = lambda hass, func: started.update(func=func) or (lambda: None)
     sys.modules["homeassistant.util"].dt = types.SimpleNamespace(now=lambda: datetime(2027, 1, 15, 9, 30))
     sys.modules["homeassistant.util.dt"].now = lambda: datetime(2027, 1, 15, 9, 30)
 
@@ -145,7 +148,7 @@ def integration(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, ROOT, module)
     spec.loader.exec_module(module)
-    module.daily = daily
+    module.daily, module.hourly, module.started = daily, hourly, started
     yield module
     for name in [m for m in sys.modules if m.startswith(ROOT)]:
         sys.modules.pop(name, None)
@@ -224,6 +227,61 @@ def test_non_admin_allowed_but_destructive_operations_stay_admin_only(integratio
             assert guest.errors[ident][0] == "unauthorized", method            # visszaállítani, lecserélni, kivinni, véglegesen törölni nem
         await call(admin, 20, "backup_restore", {"name": name})
         assert admin.results[20]["ok"]
+        await integration.async_unload_entry(hass, entry)
+
+    run(scenario())
+
+
+def _rezsi_commands(calls, state):
+    """A Rezsikövető két parancsa, a valódi válaszok mezőivel, kitalált adatokkal."""
+    def data(hass, connection, msg):
+        calls.append(msg["type"])
+        connection.send_result(msg["id"], {"haztartasok": [{"entry_id": "h1", "nev": "Ház", "fiokok": [
+            {"sid": "v", "nev": "Víz", "kategoria": "rezsi"},
+            {"sid": "e", "nev": "Előfizetések", "kategoria": "egyeb", "teteles": True, "tetelek": [{"kulcs": "a1", "nev": "Film TV", "szolgaltato": "Film", "osszeg_ft": 3000}]},
+        ]}]})
+
+    def statement(hass, connection, msg):
+        assert msg["entry_id"] == "h1"
+        paid = {"fizetve": state["paid"], "datum": "2027-01-15" if state["paid"] else None, "hatarido": "2027-01-15"}
+        connection.send_result(msg["id"], {"nev": "Ház", "fiokok": [
+            {"sid": "v", "nev": "Víz", "kozmu": "viz", "szolgaltato": "Vízmű", "varhato": [], "szamlak": [
+                {"sorszam": "V-1", "kelte": "2027-01-02", "hatarido": "2027-01-10", "penztar_jelleg": "nyitott", "penztar_osszeg": 8000, "fizetes": {"fizetve": False, "hatarido": "2027-01-10"}}]},
+            {"sid": "e", "nev": "Előfizetések", "kozmu": "elofizetes", "szolgaltato": "Egyedi", "varhato": [], "szamlak": [
+                {"sorszam": "T-a1-2027-01", "kelte": "2027-01-15", "hatarido": "2027-01-15", "penztar_jelleg": "kifizetve" if state["paid"] else "nyitott", "penztar_osszeg": 3000, "fizetes": paid}]},
+        ]})
+
+    return {"hu_rezsi/adatok": (data, None), "hu_rezsi/szamla_kimutatas": (statement, None)}
+
+
+def test_rezsikoveto_works_without_open_panel(integration, tmp_path):
+    async def scenario():
+        hass, entry = FakeHass(tmp_path), FakeEntry()
+        hass.rezsi_entries = [types.SimpleNamespace(entry_id="h1", disabled_by=None)]
+        await integration.async_setup_entry(hass, entry)
+        runtime, calls, state = hass.data["hu_penzugyek"]["runtime"], [], {"paid": False}
+        # indulás: a Rezsikövető még nem töltődött be – nincs hiba, nincs teendő
+        await integration.started["func"](hass)
+        assert runtime.coordinator.data["due_count"] == 0
+        hass.data["websocket_api"] = _rezsi_commands(calls, state)
+        await integration.hourly["func"](None)
+        assert calls and {(d["name"], d["state"]) for d in runtime.coordinator.data["ext_due"]} == {("Víz", "open"), ("Film TV", "open")}
+        # a beszedés napján magától kifizetett lesz: nem tűnik el, hanem könyvelésre vár
+        state["paid"] = True
+        await integration.daily["func"](None)
+        assert runtime.coordinator.data["due_count"] == 2
+        text = hass.notifications[-1]
+        assert text.startswith("2 számla a Rezsikövetőből") and "lejárt** (1 tétel, 8 000 HUF)" in text and "könyvelésre vár** (1 tétel, 3 000 HUF)" in text
+        # a panel a friss állapotot kéri; a belső művelet a panelről nem hívható
+        conn = FakeConnection()
+        await integration.ws_call(hass, conn, {"id": 1, "method": "ext_refresh"})
+        await integration.ws_call(hass, conn, {"id": 2, "method": "ext_sync", "params": {"snapshot": {"status": "absent"}}})
+        await hass.settle()
+        assert [i["state"] for i in conn.results[1]["items"]] == ["open", "paid"] and conn.errors[2][0] == "unknown_method"
+        # jogosultság nélkül a frissítés sem érhető el
+        guest = FakeConnection(admin=False)
+        await integration.ws_call(hass, guest, {"id": 3, "method": "ext_refresh"})
+        assert guest.errors[3][0] == "unauthorized"
         await integration.async_unload_entry(hass, entry)
 
     run(scenario())

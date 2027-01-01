@@ -10,7 +10,7 @@ hogy az összegzések ne torzuljanak lebegőpontos kerekítés miatt.
 from __future__ import annotations
 
 from .core.exceptions import ValidationError
-from .engine.api import ADMIN_METHODS, API_METHODS, READ_METHODS, WRITE_METHODS
+from .engine.api import ADMIN_METHODS, API_METHODS, INTERNAL_METHODS, READ_METHODS, WRITE_METHODS
 from .engine.accounts import Accounts
 from .engine.audit import Audit
 from .engine.bankimport import BankImport
@@ -32,7 +32,7 @@ from .engine.wealth import Wealth
 from .engine.common import _from_minor, _to_minor
 from .engine.schema import SCHEMA_VERSION
 
-__all__ = ["ADMIN_METHODS", "API_METHODS", "READ_METHODS", "SCHEMA_VERSION", "WRITE_METHODS", "Database", "ValidationError"]
+__all__ = ["ADMIN_METHODS", "API_METHODS", "INTERNAL_METHODS", "READ_METHODS", "SCHEMA_VERSION", "WRITE_METHODS", "Database", "ValidationError"]
 
 
 class Database(Audit, Safety, Goals, Cashflow, BankImport, Wealth, Documents, Accounts, Masters, Transactions, Schedules, Reports, Budgets, Summary, Rates, Rezsi, Financisto, Core):
