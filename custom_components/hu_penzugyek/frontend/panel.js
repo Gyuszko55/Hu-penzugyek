@@ -138,6 +138,7 @@ const STYLE = `
   .calc-keys { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
   .calc-keys .btn { padding:13px 0; font-size:19px; }
   .calc-keys .op { color:var(--primary-color); font-weight:600; }
+  .fxh { font-size:12.5px; color:var(--secondary-text-color); text-align:center; }
   .hdr { display:flex; gap:6px; }
   .hbtn { position:relative; display:flex; align-items:center; justify-content:center; min-height:46px; border-radius:8px;
     background:var(--secondary-background-color, rgba(127,127,127,.18)); font-size:16px; padding:0 10px; overflow:hidden; }
@@ -548,9 +549,13 @@ class HuPenzugyekPanel extends HTMLElement {
     const cls = tx.kind === "income" ? "pos" : tx.kind === "expense" ? "neg" : "";
     const sign = tx.kind === "expense" ? "−" : tx.kind === "income" ? "+" : "";
     const fx = tx.to_amount ? ` → ${this._money(tx.to_amount, tx.to_currency)}` : "";
+    // Devizában fizetett tétel: az eredeti összeg, zárójelben a számla pénznemében levont összeg.
+    const shown = tx.orig_amount
+      ? `${sign}${this._money(tx.orig_amount, tx.orig_currency)} (${sign}${this._money(tx.amount, tx.currency)})`
+      : `${sign}${this._money(tx.amount, tx.currency)}`;
     return `<div class="row click st st-${STATUS[tx.status] ? tx.status : "UR"}" data-act="tx-edit" data-id="${tx.id}" title="${esc((STATUS[tx.status] || STATUS.UR).replace(/^\S+ /, ""))}">
       <div class="grow"><div class="s t">${top}</div><div class="t">${main}</div><div class="s t">${esc(sub)}</div></div>
-      <div class="amt"><div class="${cls}">${sign}${this._money(tx.amount, tx.currency)}${fx}</div>
+      <div class="amt"><div class="${cls}">${shown}${fx}</div>
         <div class="s">${bal}</div></div></div>`;
   }
 
@@ -1343,13 +1348,31 @@ class HuPenzugyekPanel extends HTMLElement {
             )
       );
     }
-    rows.push(
+    const amountRow = (label, field, value, lead, hint) =>
       frow(
-        `Összeg (${esc(cur)})`,
-        `<div style="display:flex;align-items:center;gap:4px">${sign}<input type="text" inputmode="decimal" data-f="amount" value="${esc(v.amount)}" placeholder="0" style="text-align:right;font-size:20px"></div>`,
-        ib("", "calc-open", "Számológép", IB.calc, `data-target="amount"`)
-      )
-    );
+        label,
+        `<div style="display:flex;align-items:center;gap:4px">${lead}<input type="text" inputmode="decimal" data-f="${field}" value="${esc(value)}" placeholder="0" style="text-align:right;font-size:20px"></div>${hint}`,
+        ib("", "calc-open", "Számológép", IB.calc, `data-target="${field}"`)
+      );
+    const fxOn = this._fxOn();
+    if (!transfer && !sched) {
+      rows.push(
+        frow(
+          "Pénznem (amiben fizettél)",
+          `<select data-f="orig_currency" data-rr="1">${this._currencies(cur)
+            .map((c) => `<option value="${esc(c)}" ${c === (v.orig_currency || cur) ? "selected" : ""}>${esc(c)}</option>`)
+            .join("")}</select>`
+        )
+      );
+    }
+    if (fxOn) {
+      const hints = this._fxHints();
+      rows.push(amountRow(`Összeg (${esc(v.orig_currency)})`, "orig_amount", v.orig_amount, sign, `<div class="fxh" id="fx-h1">${esc(hints[0])}</div>`));
+      rows.push(amountRow(`Összeg (${esc(cur)}) – ennyi megy le a számláról`, "amount", v.amount, "", `<div class="fxh" id="fx-h2">${esc(hints[1])}</div>`));
+      rows.push(amountRow("Átváltási árfolyam", "fx_rate", v.fx_rate, "", `<div class="fxh">Mentéskor a nap árfolyamaként is rögzül.</div>`));
+    } else {
+      rows.push(amountRow(`Összeg (${esc(cur)})`, "amount", v.amount, sign, ""));
+    }
     if (transfer && !sched && v.to_account_id && cur !== this._accCur(v.to_account_id)) {
       rows.push(
         frow(
@@ -1405,6 +1428,84 @@ class HuPenzugyekPanel extends HTMLElement {
       ? `<label class="check"><input type="checkbox" data-f="active" ${v.active ? "checked" : ""}> Aktív</label>`
       : "";
     return `${header}${dateFields}${rows.join("")}${active}${this._extNote(d)}`;
+  }
+
+  // ------------------------------------------------ devizában fizetett tétel
+  _fxOn() {
+    const d = this._dlg;
+    if (!d || d.type !== "tx" || d.mode === "sched" || d.v.kind === "transfer") return false;
+    return Boolean(d.v.orig_currency) && d.v.orig_currency !== this._accCur(d.v.account_id);
+  }
+
+  _currencies(first) {
+    const b = this._boot;
+    const all = [first, b.currency, ...b.accounts.map((a) => a.currency), ...b.rates.map((r) => r.currency), "EUR", "USD"];
+    return [...new Set(all.filter(Boolean))];
+  }
+
+  // 1 egység hány fő pénznem a bizonylat napján (vagy a legutóbbi ismert árfolyamon).
+  _curValue(currency, day) {
+    const b = this._boot;
+    if (currency === b.currency) return 1;
+    const own = b.rates.filter((r) => r.currency === currency).sort((x, y) => (x.date < y.date ? 1 : -1));
+    const hit = own.find((r) => r.date <= day) || own[own.length - 1];
+    return hit ? hit.rate : null;
+  }
+
+  _fxText(value, digits) {
+    return String(Number(value.toFixed(digits))).replace(".", ",");
+  }
+
+  _fxHints() {
+    const v = this._dlg.v;
+    const cur = this._accCur(v.account_id);
+    const r = num(v.fx_rate);
+    if (!r) return ["Add meg mindkét összeget vagy az árfolyamot.", ""];
+    // A fordított árfolyam a két összegből pontosabb, mint a kerekített árfolyamból.
+    const back = num(v.orig_amount) && num(v.amount) ? num(v.orig_amount) / num(v.amount) : 1 / r;
+    return [`1 ${v.orig_currency} = ${this._fxText(r, 5)} ${cur}`, `1 ${cur} = ${this._fxText(back, 5)} ${v.orig_currency}`];
+  }
+
+  // A pénznem kiválasztása után: az eddig beírt összeg az eredeti pénznemben értendő.
+  _fxStart() {
+    const v = this._dlg.v;
+    const cur = this._accCur(v.account_id);
+    if (!v.orig_currency || v.orig_currency === cur) {
+      Object.assign(v, { orig_currency: "", orig_amount: "", fx_rate: "" });
+      return;
+    }
+    if (!num(v.orig_amount)) {
+      v.orig_amount = v.amount;
+      v.amount = "";
+    }
+    const from = this._curValue(v.orig_currency, v.date);
+    const to = this._curValue(cur, v.date);
+    v.fx_rate = from && to ? String(Number((from / to).toPrecision(6))).replace(".", ",") : "";
+    this._fxSync("fx_rate");
+  }
+
+  // A két összeg és az árfolyam együtt mozog: az összegből árfolyam, az árfolyamból összeg lesz.
+  _fxSync(changed) {
+    const d = this._dlg;
+    if (!this._fxOn()) return;
+    const v = d.v;
+    const o = num(v.orig_amount);
+    const set = (field, text) => {
+      v[field] = text;
+      const input = this._content.querySelector(`[data-f="${field}"]`);
+      if (input) input.value = text;
+    };
+    if (changed === "amount") {
+      if (o && num(v.amount)) set("fx_rate", String(Number((num(v.amount) / o).toPrecision(6))).replace(".", ","));
+    } else if (o && num(v.fx_rate)) {
+      set("amount", this._fxText(o * num(v.fx_rate), 2));
+    }
+    if (!d.split && d.lines[0]) d.lines[0].amount = v.amount;
+    const hints = this._fxHints();
+    ["#fx-h1", "#fx-h2"].forEach((id, i) => {
+      const el = this._content.querySelector(id);
+      if (el) el.textContent = hints[i];
+    });
   }
 
   // ------------------------------------------------ az űrlap segédablakai
@@ -1501,6 +1602,7 @@ class HuPenzugyekPanel extends HTMLElement {
       else {
         d.v[sub.target] = text;
         if (sub.target === "amount" && !d.split && d.lines[0]) d.lines[0].amount = text;
+        this._fxSync(sub.target);
       }
       this._subs.pop();
       this._render();
@@ -1568,9 +1670,12 @@ class HuPenzugyekPanel extends HTMLElement {
       account_id: s.account_id || firstAccount,
       to_account_id: s.to_account_id || "",
       to_amount: s.to_amount ? String(s.to_amount) : "",
+      orig_currency: s.orig_amount ? s.orig_currency || "" : "",
+      orig_amount: s.orig_amount ? String(s.orig_amount).replace(".", ",") : "",
+      fx_rate: s.orig_amount && s.amount ? String(Number((s.amount / s.orig_amount).toPrecision(6))).replace(".", ",") : "",
       location_id: s.location_id || "",
       partner_name: s.partner_name || "",
-      amount: s.amount !== undefined ? String(s.amount) : "",
+      amount: s.amount !== undefined ? String(s.amount).replace(".", ",") : "",
       note: s.note || "",
       name: s.name || "",
       time: s.time !== undefined ? s.time : nowTime(),
@@ -1619,6 +1724,8 @@ class HuPenzugyekPanel extends HTMLElement {
       account_id: idOrNull(v.account_id),
       to_account_id: idOrNull(v.to_account_id),
       to_amount: v.to_amount ? num(v.to_amount) : null,
+      orig_currency: this._fxOn() ? v.orig_currency : null,
+      orig_amount: this._fxOn() ? num(v.orig_amount) : null,
       location_id: idOrNull(v.location_id),
       partner_name: v.partner_name,
       amount: num(v.amount),
@@ -2132,7 +2239,10 @@ class HuPenzugyekPanel extends HTMLElement {
     if (el.dataset.f && d) {
       d.v[el.dataset.f] = value;
       if (d.type === "tx") {
-        if (el.dataset.f === "amount" && !d.split && d.lines[0]) d.lines[0].amount = value;
+        const f = el.dataset.f;
+        if (f === "amount" && !d.split && d.lines[0]) d.lines[0].amount = value;
+        if (isChange && (f === "orig_currency" || f === "account_id")) this._fxStart();
+        else if (f === "orig_amount" || f === "amount" || f === "fx_rate") this._fxSync(f);
         this._updateRemain();
         if (isChange && el.dataset.rr) this._render();
       }

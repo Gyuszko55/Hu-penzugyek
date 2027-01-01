@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 KINDS = ("expense", "income", "transfer")
 FREQS = ("once", "daily", "weekly", "monthly", "yearly")
@@ -133,7 +133,9 @@ CREATE TABLE IF NOT EXISTS transactions (
     location_id INTEGER REFERENCES locations(id),
     to_amount INTEGER,
     time TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'UR'
+    status TEXT NOT NULL DEFAULT 'UR',
+    orig_currency TEXT NOT NULL DEFAULT '',
+    orig_amount INTEGER
 );
 CREATE TABLE IF NOT EXISTS lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -349,6 +351,8 @@ class Database:
             ("accounts", "info", "TEXT NOT NULL DEFAULT ''"),
             ("transactions", "time", "TEXT NOT NULL DEFAULT ''"),
             ("transactions", "status", "TEXT NOT NULL DEFAULT 'UR'"),
+            ("transactions", "orig_currency", "TEXT NOT NULL DEFAULT ''"),
+            ("transactions", "orig_amount", "INTEGER"),
         ):
             have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             if column not in have:
@@ -637,6 +641,8 @@ class Database:
         to_account_id = None
         to_amount = None
         partner_id = None
+        orig_currency = ""
+        orig_amount = None
         if kind == "transfer":
             to_account_id = _opt_int(data.get("to_account_id"))
             if not to_account_id:
@@ -653,7 +659,20 @@ class Database:
                     )
         else:
             partner_id = self._partner_id(data.get("partner_id"), data.get("partner_name"))
+            # Devizában fizetett tétel: az eredeti pénznem és összeg a számla pénznemében
+            # levont összeg mellett (pl. EUR számláról HUF-ban fizetve).
+            orig_currency = str(data.get("orig_currency") or "").strip().upper()
+            if allow_fx and orig_currency and orig_currency != currency:
+                if not re.fullmatch(r"[A-Z]{3}", orig_currency):
+                    raise ValidationError("A pénznem hárombetűs kód legyen (pl. EUR).")
+                orig_amount = _to_minor(data.get("orig_amount"))
+                if orig_amount <= 0:
+                    raise ValidationError("Eltérő pénznemnél az eredeti összeget is meg kell adni.")
+            else:
+                orig_currency = ""
         return {
+            "orig_currency": orig_currency,
+            "orig_amount": orig_amount,
             "kind": kind,
             "account_id": account_id,
             "to_account_id": to_account_id,
@@ -743,6 +762,8 @@ class Database:
                 "to_account_name": r["to_account_name"],
                 "to_currency": r["to_currency"],
                 "to_amount": _from_minor(r["to_amount"]) if r["to_amount"] is not None else None,
+                "orig_currency": r["orig_currency"] or None,
+                "orig_amount": _from_minor(r["orig_amount"]) if r["orig_currency"] and r["orig_amount"] else None,
                 "partner_id": r["partner_id"],
                 "partner_name": r["partner_name"],
                 "location_id": r["location_id"],
@@ -881,13 +902,16 @@ class Database:
             head["note"],
             head.get("time") or "",
             head.get("status") or "UR",
+            head.get("orig_currency") or "",
+            head.get("orig_amount") if head.get("orig_currency") else None,
         )
         if tx_id:
             if not self._one("SELECT 1 FROM transactions WHERE id=?", (tx_id,)):
                 raise ValidationError("A bizonylat nem található.")
             self._conn.execute(
                 """UPDATE transactions SET date=?, kind=?, account_id=?, to_account_id=?,
-                   to_amount=?, partner_id=?, location_id=?, amount=?, note=?, time=?, status=?
+                   to_amount=?, partner_id=?, location_id=?, amount=?, note=?, time=?, status=?,
+                   orig_currency=?, orig_amount=?
                    WHERE id=?""",
                 (*values, tx_id),
             )
@@ -896,8 +920,8 @@ class Database:
             tx_id = self._conn.execute(
                 """INSERT INTO transactions
                    (date, kind, account_id, to_account_id, to_amount, partner_id, location_id,
-                    amount, note, time, status, schedule_id, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    amount, note, time, status, orig_currency, orig_amount, schedule_id, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (*values, schedule_id, datetime.now().isoformat(timespec="seconds")),
             ).lastrowid
         self._conn.executemany(
@@ -913,8 +937,30 @@ class Database:
     def _tx_save(self, tx: dict[str, Any]) -> dict[str, Any]:
         head = self._norm_header(tx)
         lines = self._norm_lines(head["kind"], tx.get("lines"), head["amount"])
-        tx_id = self._tx_write(head, lines, _parse_date(tx.get("date")), _opt_int(tx.get("id")))
-        return {"id": tx_id}
+        day = _parse_date(tx.get("date"))
+        tx_id = self._tx_write(head, lines, day, _opt_int(tx.get("id")))
+        return {"id": tx_id, "rate": self._rate_from_tx(head, day)}
+
+    def _rate_from_tx(self, head: dict[str, Any], day: date) -> dict[str, Any] | None:
+        """Devizás bizonylatból az aznapi árfolyam rögzítése (1 deviza = ennyi fő pénznem).
+
+        Csak akkor számolható, ha a két pénznem egyike a fő pénznem.
+        """
+        if not head.get("orig_currency") or not head.get("orig_amount") or not head["amount"]:
+            return None
+        account_cur = self._account_currency(head["account_id"])
+        if head["orig_currency"] == self._currency:
+            currency, value = account_cur, head["orig_amount"] / head["amount"]
+        elif account_cur == self._currency:
+            currency, value = head["orig_currency"], head["amount"] / head["orig_amount"]
+        else:
+            return None
+        value = round(value, 5)
+        self._conn.execute(
+            "INSERT OR REPLACE INTO rates (currency, date, rate) VALUES (?,?,?)",
+            (currency, day.isoformat(), value),
+        )
+        return {"currency": currency, "date": day.isoformat(), "rate": value}
 
     def _tx_delete(self, id: int) -> dict[str, Any]:
         self._conn.execute("DELETE FROM transactions WHERE id=?", (int(id),))
@@ -2242,11 +2288,16 @@ class Database:
                 } - {None}
                 if len(places) == 1:
                     head["location_id"] = places.pop()
+            orig_cur = currencies.get(tx.get("original_currency_id", ""))
+            orig_amount = abs(int(tx.get("original_from_amount") or 0))
+            if orig_cur and orig_amount and orig_cur != account_cur[tx["from_account_id"]]:
+                head.update(orig_currency=orig_cur, orig_amount=orig_amount)
             dst = tx.get("to_account_id", "0")
             if dst not in ("0", ""):
                 if dst not in account_ids or account_ids[dst] == src:
                     return None
-                head.update(kind="transfer", to_account_id=account_ids[dst], partner_id=None)
+                head.update(kind="transfer", to_account_id=account_ids[dst], partner_id=None,
+                            orig_currency="", orig_amount=None)
                 if account_cur[dst] != account_cur[tx["from_account_id"]]:
                     head["to_amount"] = abs(int(tx.get("to_amount") or 0)) or None
                     if head["to_amount"] is None:
