@@ -447,6 +447,8 @@ class HuPenzugyekPanel extends HTMLElement {
       d.forecast = await this._api("forecast", { until: iso(until) });
     } else if (this._view === "master") {
       await this._loadRezsi(true);
+      d.backups = (await this._api("backup_list")).items;
+      d.health = await this._api("health");
     } else if (this._view === "reports") {
       const r = this._rep;
       const [from, to] = r.period === "custom" ? [r.date_from, r.date_to] : periodRange(r.period);
@@ -921,6 +923,35 @@ class HuPenzugyekPanel extends HTMLElement {
         <div class="s">Kiadás ${sums("expense")} · Bevétel ${sums("income")}</div>
         ${list.map((tx) => this._txRow(tx)).join("") || `<div class="empty">Nincs találat.</div>`}
         ${more ? `<div class="actions" style="justify-content:center;margin-top:10px"><button class="btn" data-act="tx-more">További bizonylatok betöltése</button></div>` : ""}</div>`;
+  }
+
+  // Adatbiztonság: az adatbázis állapota, mentések készítése, letöltése és visszaállítása.
+  _safetyCard() {
+    const h = this._data.health;
+    const list = this._data.backups || [];
+    const size = (n) => (n >= 1048576 ? `${this._fxText(n / 1048576, 1)} MB` : `${Math.max(1, Math.round(n / 1024))} kB`);
+    const health = !h
+      ? ""
+      : h.ok
+        ? `<div class="row"><div class="grow"><span class="pos">✔ Az adatbázis rendben van.</span>
+            <div class="s">${h.counts.transactions} bizonylat, ${h.counts.accounts} számla, ${h.counts.schedules} ütemezés · ellenőrizve: ${esc(h.checked.replace("T", " "))}</div></div></div>`
+        : `<div class="row"><div class="grow"><span class="neg">✖ Az ellenőrzés hibát talált:</span>
+            ${h.problems.map((x) => `<div class="s">• ${esc(x)}</div>`).join("")}
+            <div class="s">Az adatok egy korábbi mentésből visszaállíthatók.</div></div></div>`;
+    const rows = list
+      .map(
+        (b) => `<div class="row"><div class="grow"><div class="t">${esc(b.created.replace("T", " "))}</div>
+            <div class="s">${esc(b.reason_label)} · ${size(b.size)}</div></div>
+          <button class="btn" data-act="bk-download" data-name="${esc(b.name)}" title="A mentés letöltése erre az eszközre">Letöltés</button>
+          <button class="btn" data-act="bk-restore" data-name="${esc(b.name)}" data-when="${esc(b.created.replace("T", " "))}">Visszaállítás</button></div>`
+      )
+      .join("");
+    return `<div class="card"><div style="display:flex;align-items:center;gap:8px"><h2 class="grow" style="margin:0">Adatbiztonság</h2>
+        <button class="btn primary" data-act="bk-create">Mentés most</button></div>
+      ${health}
+      <div class="s" style="margin-top:8px">Mentés magától is készül: naponta egyszer, verziófrissítés előtt, Financisto-importálás előtt és visszaállítás előtt.
+        A fájlok a Home Assistant <code>config/hu_penzugyek_backups</code> mappájában vannak.</div>
+      ${rows || `<div class="empty">Még nincs mentés.</div>`}</div>`;
   }
 
   // Kézi ráhagyás az alsó sáv alatt, ha a telefon rendszersávja az eszközön mégis rátakarna.
@@ -1516,6 +1547,7 @@ class HuPenzugyekPanel extends HTMLElement {
         <div class="s">Válaszd ki a Financisto biztonsági mentését (.backup). Átkerülnek a számlák, bizonylatok
           felosztással, partnerek, kategóriák, költséghelyek, helyek és az ütemezett tételek.</div>
         <input type="file" data-import="1" style="margin-top:8px"></div>
+      ${this._safetyCard()}
       <div class="card"><h2>Megjelenítés</h2>
         <label>Az alsó műveletsáv megemelése (képpont)
           <input type="number" min="0" max="120" step="4" data-ui="gap" value="${this._gap}"></label>
@@ -2659,6 +2691,7 @@ class HuPenzugyekPanel extends HTMLElement {
     if (r.split_fixed) lines.push(`Kiegészített felosztás: ${r.split_fixed}`);
     if (r.templates_skipped) lines.push(`Kihagyott sablon: ${r.templates_skipped}`);
     lines.push(`Költségkeretek: ${r.budgets}`);
+    if (r.backup) lines.push("A korábbi adatokról mentés készült – a Törzsadatok fül Adatbiztonság kártyáján visszaállítható.");
     lines.push(
       r.balance_mismatches.length
         ? "Egyenleg-eltérés: " +
@@ -2786,6 +2819,43 @@ class HuPenzugyekPanel extends HTMLElement {
           this._render();
         });
         break;
+      case "bk-create":
+        this._run(async () => {
+          const made = await this._api("backup_create", {});
+          await this._load();
+          this._toast(`Mentés elkészült: ${made.created.replace("T", " ")}`);
+        });
+        break;
+      case "bk-download":
+        this._run(async () => {
+          const res = await this._api("backup_download", { name: el.dataset.name });
+          const bytes = Uint8Array.from(atob(res.data_b64), (ch) => ch.charCodeAt(0));
+          const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = res.name;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+        });
+        break;
+      case "bk-restore": {
+        const name = el.dataset.name;
+        this._afterSave = null;
+        this._dlg = {
+          type: "simple",
+          title: "Visszaállítod ezt a mentést?",
+          text: `Minden adat a(z) ${el.dataset.when} időpontú mentés állapotára áll vissza; az azóta rögzített bizonylatok eltűnnek. Előtte a mostani állapotról is mentés készül, így a visszaállítás visszacsinálható.`,
+          saveLabel: "Visszaállítás",
+          danger: true,
+          v: {},
+          onSave: async () => {
+            const res = await this._api("backup_restore", { name });
+            this._notice = res.health.ok ? "A visszaállítás sikerült, az adatbázis rendben van." : "A visszaállítás megtörtént, de az ellenőrzés hibát talált – nézd meg az Adatbiztonság kártyát.";
+          },
+        };
+        this._render();
+        break;
+      }
       case "sch-force":
         this._run(async () => {
           await this._api("schedule_ext_force", { id, force: el.dataset.v === "1" });
@@ -3160,6 +3230,10 @@ class HuPenzugyekPanel extends HTMLElement {
             const result = this._importResult;
             this._importResult = null;
             this._showImportResult(result);
+          }
+          if (this._notice) {
+            this._toast(this._notice);
+            this._notice = null;
           }
         });
         break;

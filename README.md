@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.15.0 (kísérleti változat)
+Verzió: 0.16.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -184,6 +184,28 @@ Az integráció „Beállítás” gombja alatt:
 Minden adat a `config/hu_penzugyek.db` SQLite fájlban van, így a Home Assistant
 mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
+## Adatbiztonság
+
+- **Mentés magától készül:** naponta egyszer (08:00-kor), minden sémát érintő verziófrissítés előtt,
+  Financisto-importálás előtt és visszaállítás előtt. A fájlok a `config/hu_penzugyek_backups` mappában
+  vannak, önálló SQLite-adatbázisként; fajtánként csak a legújabbak maradnak meg (napi: 14, kézi: 30).
+- **Kézi mentés, letöltés, visszaállítás:** a Törzsadatok fül „Adatbiztonság” kártyáján. A visszaállítás
+  megerősítést kér, és előtte a pillanatnyi állapotról is mentést készít, tehát visszacsinálható.
+- **Épségellenőrzés:** induláskor és a kártya megnyitásakor fut. Jelzi, ha az adatbázisfájl sérült, ha
+  egy bizonylat tételsorainak összege eltér a végösszegtől, vagy ha egy átvezetés hiányos.
+- **Pontos számolás:** a bevitt összegből `Decimal` számítással lesz tárolt egész szám (fillér, cent),
+  félnél felfelé kerekítve; lebegőpontos kerekítési hiba nem keletkezhet.
+- **Időzóna:** a „ma” a Home Assistant időzónája szerint értendő, nem a rendszeróra szerint.
+- **Újabb adatbázis:** ha az adatbázist újabb verzió készítette, mint a telepített integráció, az
+  integráció nem nyitja meg (és nem módosítja), hanem frissítést kér.
+
+## Tesztek
+
+A pénzügyi motor Home Assistant nélkül is fut. A `tests/` mappa kitalált mintaadattal ellenőrzi a
+pénzkezelést, a mentést és visszaállítást, a sémafrissítést, és azt, hogy az új verzió ugyanazt számolja,
+mint az előző (`tests/fixtures/golden_0_15_0.json`). Futtatás: `python -m pytest tests`. A GitHub minden
+feltöltéskor lefuttatja. A tervekről: [docs/UTEMTERV.md](docs/UTEMTERV.md).
+
 ## A Rezsikövető elsőbbsége
 
 Ha a Rezsikövető (`hu_rezsi`) is fut, a fizetendő számlák onnan jönnek. Az itt felvett ütemezés **nem
@@ -215,7 +237,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.15.0)
+## Ismert korlátok (0.16.0)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

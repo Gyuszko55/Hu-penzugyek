@@ -1,0 +1,42 @@
+# Fejlesztési ütemterv
+
+A cél: a Financisto teljes értékű, továbbfejlesztett utódja egy háztartás pénzügyeihez, a Home
+Assistantban futva. A meglévő adatbázisra és funkciókra építünk; semmit nem írunk újra egyszerre.
+
+Alapelvek:
+
+1. Egyetlen hiteles adatforrás (a `config/hu_penzugyek.db`).
+2. A pénzügyi logika független a Home Assistanttól és a felülettől (Home Assistant nélkül tesztelhető).
+3. Minden művelet visszakövethető; az adatok nem változhatnak észrevétlenül.
+4. Frissítés nem veszélyeztethet meglévő adatot: sémaváltás előtt mentés készül.
+5. Minden kiadás előtt: az előző verzió eredményeinek változatlanul kell kijönniük.
+
+## Állapot
+
+| Csomag | Tartalom | Állapot |
+| --- | --- | --- |
+| 0.16.0 | Pénzügyi alapmotor és adatbiztonság: `Decimal`-alapú pénzkezelés, Home Assistant-időzóna, mentés és visszaállítás, épségellenőrzés, tesztek a tárolóban | kész |
+| 0.17.0 | Az adatréteg (`db.py`) szétbontása: lekérdezések, üzleti szabályok, kimutatások külön modulokban – változatlan működéssel | következik |
+| 0.18.0 | Változásnapló (ki, mikor, mit módosított vagy törölt), törölt bizonylat visszahozása; Home Assistant-események | tervezett |
+| 0.19.0 | Költségvetés: áthozott maradvány, megtakarítási célok; cash-flow előrejelzés számlánként | tervezett |
+| 0.20.0 | Banki CSV-importálás előnézettel, duplikációszűréssel, szabályokkal | tervezett |
+| 0.21.0 | Vagyon: eszközök, kötelezettségek, nettó vagyon | tervezett |
+| 0.22.0 | Dokumentumok csatolása bizonylathoz | tervezett |
+| 1.0.0 | Stabil, dokumentált kiadás | tervezett |
+
+## Tudatos döntések, eltérések az eredeti javaslattól
+
+- **A forint is két tizedessel tárolódik.** A Financisto-adatokban van fillér (pl. 6 788,46 Ft), ezért
+  minden pénznem századrészben tárolódik. Nulla tizedesű pénznemek (pl. JPY) külön kezelése nem készült el.
+- **Nincs WAL mód.** A hagyományos naplózással az adatbázis egyetlen fájl, amit a Home Assistant saját
+  mentése is következetesen visz el.
+- **Kettős könyvelési tábla (`postings`) egyelőre nincs.** Az egyenleg ma egyetlen forrásból, a
+  bizonylatokból számolódik, és teszt ellenőrzi, hogy egyenleg = nyitó + mozgások. Második nyilvántartás
+  bevezetése csak akkor éri meg, ha a vagyonmodul (0.21.0) valóban igényli; addig két forrás csak
+  eltérési kockázatot hozna.
+- **Törlés helyett sztornó nem kötelező.** Személyes nyilvántartásban a hibás bizonylat javítása és
+  törlése megmarad; a visszakövethetőséget a változásnapló adja majd (0.18.0).
+- **A megjelenített összegek lebegőpontos számok** (a felület felé), de számolás és tárolás csak egész
+  századrészekkel történik.
+- **A tesztek a tároló gyökerében vannak** (`tests/`), nem az integráció mappájában, hogy a HACS ne
+  telepítse őket. Kizárólag kitalált mintaadattal dolgoznak; személyes adat nem kerül a tárolóba.

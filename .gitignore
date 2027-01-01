@@ -3,3 +3,5 @@ __pycache__/
 *.db
 *.backup
 .DS_Store
+!tests/fixtures/*.db
+.pytest_cache/

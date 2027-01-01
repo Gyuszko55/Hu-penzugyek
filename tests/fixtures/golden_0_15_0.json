@@ -1,0 +1,1641 @@
+{
+ "ids": {
+  "bank": 2,
+  "bread": 2,
+  "car": 6,
+  "card": 4,
+  "cash": 1,
+  "cc_home": 1,
+  "cc_me": 2,
+  "eur": 3,
+  "food": 1,
+  "fuel": 7,
+  "fun": 8,
+  "fx": 26,
+  "home": 3,
+  "loc": 1,
+  "online": 2,
+  "pay": 9,
+  "power": 5,
+  "s_ins": 2,
+  "s_net": 1,
+  "s_pay": 4,
+  "s_str": 3,
+  "save": 5,
+  "split": 25,
+  "util": 4
+ },
+ "snapshot": {
+  "accounts": [
+   {
+    "balance": 730.67,
+    "credit_limit": 0.0,
+    "currency": "EUR",
+    "name": "Euró számla",
+    "opening_balance": 575.11,
+    "type": "bank"
+   },
+   {
+    "balance": 1632450.25,
+    "credit_limit": 0.0,
+    "currency": "HUF",
+    "name": "Folyószámla",
+    "opening_balance": 480000.5,
+    "type": "bank"
+   },
+   {
+    "balance": -52760.0,
+    "credit_limit": 300000.0,
+    "currency": "HUF",
+    "name": "Hitelkártya",
+    "opening_balance": 0.0,
+    "type": "credit"
+   },
+   {
+    "balance": 19980.01,
+    "credit_limit": 0.0,
+    "currency": "HUF",
+    "name": "Készpénz",
+    "opening_balance": 25000.0,
+    "type": "cash"
+   },
+   {
+    "balance": 1400000.0,
+    "credit_limit": 0.0,
+    "currency": "HUF",
+    "name": "Megtakarítás",
+    "opening_balance": 1200000.0,
+    "type": "savings"
+   }
+  ],
+  "budgets": [
+   {
+    "amount": 20000.0,
+    "name": "Autó",
+    "projected": 52576.0,
+    "spent": 25440.0,
+    "status": "over"
+   },
+   {
+    "amount": 60000.0,
+    "name": "Élelmezés",
+    "projected": 43799.9,
+    "spent": 21193.5,
+    "status": "ok"
+   },
+   {
+    "amount": 30000.0,
+    "name": "Rezsi",
+    "projected": 43517.55,
+    "spent": 17190.75,
+    "status": "warn"
+   }
+  ],
+  "budgets_december": [
+   {
+    "amount": 20000.0,
+    "name": "Autó",
+    "spent": 23940.0
+   },
+   {
+    "amount": 60000.0,
+    "name": "Élelmezés",
+    "spent": 53532.75
+   },
+   {
+    "amount": 30000.0,
+    "name": "Rezsi",
+    "spent": 24450.5
+   }
+  ],
+  "categories": [
+   {
+    "depth": 0,
+    "label": "Élelmiszer",
+    "name": "Élelmiszer"
+   },
+   {
+    "depth": 1,
+    "label": "Élelmiszer › Pék áru",
+    "name": "Pék áru"
+   },
+   {
+    "depth": 0,
+    "label": "Fizetés",
+    "name": "Fizetés"
+   },
+   {
+    "depth": 0,
+    "label": "Jármű",
+    "name": "Jármű"
+   },
+   {
+    "depth": 1,
+    "label": "Jármű › Üzemanyag",
+    "name": "Üzemanyag"
+   },
+   {
+    "depth": 0,
+    "label": "Lakás",
+    "name": "Lakás"
+   },
+   {
+    "depth": 1,
+    "label": "Lakás › Rezsi",
+    "name": "Rezsi"
+   },
+   {
+    "depth": 2,
+    "label": "Lakás › Rezsi › Áram",
+    "name": "Áram"
+   },
+   {
+    "depth": 0,
+    "label": "Szórakozás",
+    "name": "Szórakozás"
+   }
+  ],
+  "export_lines": 34,
+  "forecast": {
+   "accounts": [
+    {
+     "balance": 730.67,
+     "currency": "EUR",
+     "id": 3,
+     "name": "Euró számla",
+     "projected": 691.7
+    },
+    {
+     "balance": 1632450.25,
+     "currency": "HUF",
+     "id": 2,
+     "name": "Folyószámla",
+     "projected": 2391480.25
+    },
+    {
+     "balance": -52760.0,
+     "currency": "HUF",
+     "id": 4,
+     "name": "Hitelkártya",
+     "projected": -52760.0
+    },
+    {
+     "balance": 19980.01,
+     "currency": "HUF",
+     "id": 1,
+     "name": "Készpénz",
+     "projected": 19980.01
+    },
+    {
+     "balance": 1400000.0,
+     "currency": "HUF",
+     "id": 5,
+     "name": "Megtakarítás",
+     "projected": 1400000.0
+    }
+   ],
+   "currency": "HUF",
+   "items": [
+    {
+     "account_name": "Euró számla",
+     "amount": 12.99,
+     "currency": "EUR",
+     "date": "2027-01-18",
+     "kind": "expense",
+     "moved": false,
+     "name": "Streaming",
+     "occurrence": "2027-01-18",
+     "partner_name": "Streaming",
+     "schedule_id": 3,
+     "to_account_name": null
+    },
+    {
+     "account_name": "Folyószámla",
+     "amount": 7990.0,
+     "currency": "HUF",
+     "date": "2027-01-28",
+     "kind": "expense",
+     "moved": false,
+     "name": "Internet",
+     "occurrence": "2027-01-28",
+     "partner_name": "Internetszolgáltató",
+     "schedule_id": 1,
+     "to_account_name": null
+    },
+    {
+     "account_name": "Folyószámla",
+     "amount": 48000.0,
+     "currency": "HUF",
+     "date": "2027-02-01",
+     "kind": "expense",
+     "moved": false,
+     "name": "Biztosítás",
+     "occurrence": "2027-02-01",
+     "partner_name": "Biztosító",
+     "schedule_id": 2,
+     "to_account_name": null
+    },
+    {
+     "account_name": "Folyószámla",
+     "amount": 415500.0,
+     "currency": "HUF",
+     "date": "2027-02-05",
+     "kind": "income",
+     "moved": false,
+     "name": "Fizetés",
+     "occurrence": "2027-02-05",
+     "partner_name": null,
+     "schedule_id": 4,
+     "to_account_name": null
+    },
+    {
+     "account_name": "Euró számla",
+     "amount": 12.99,
+     "currency": "EUR",
+     "date": "2027-02-18",
+     "kind": "expense",
+     "moved": false,
+     "name": "Streaming",
+     "occurrence": "2027-02-18",
+     "partner_name": "Streaming",
+     "schedule_id": 3,
+     "to_account_name": null
+    },
+    {
+     "account_name": "Folyószámla",
+     "amount": 7990.0,
+     "currency": "HUF",
+     "date": "2027-02-28",
+     "kind": "expense",
+     "moved": false,
+     "name": "Internet",
+     "occurrence": "2027-02-28",
+     "partner_name": "Internetszolgáltató",
+     "schedule_id": 1,
+     "to_account_name": null
+    },
+    {
+     "account_name": "Folyószámla",
+     "amount": 415500.0,
+     "currency": "HUF",
+     "date": "2027-03-05",
+     "kind": "income",
+     "moved": false,
+     "name": "Fizetés",
+     "occurrence": "2027-03-05",
+     "partner_name": null,
+     "schedule_id": 4,
+     "to_account_name": null
+    },
+    {
+     "account_name": "Euró számla",
+     "amount": 12.99,
+     "currency": "EUR",
+     "date": "2027-03-18",
+     "kind": "expense",
+     "moved": false,
+     "name": "Streaming",
+     "occurrence": "2027-03-18",
+     "partner_name": "Streaming",
+     "schedule_id": 3,
+     "to_account_name": null
+    },
+    {
+     "account_name": "Folyószámla",
+     "amount": 7990.0,
+     "currency": "HUF",
+     "date": "2027-03-28",
+     "kind": "expense",
+     "moved": false,
+     "name": "Internet",
+     "occurrence": "2027-03-28",
+     "partner_name": "Internetszolgáltató",
+     "schedule_id": 1,
+     "to_account_name": null
+    }
+   ],
+   "planned_expense": 71970.0,
+   "planned_income": 831000.0,
+   "until": "2027-03-31"
+  },
+  "history_bank": [
+   {
+    "balance": 1059728.25,
+    "date": "2026-11-30"
+   },
+   {
+    "balance": 1474228.25,
+    "date": "2026-12-05"
+   },
+   {
+    "balance": 1424228.25,
+    "date": "2026-12-06"
+   },
+   {
+    "balance": 1404615.75,
+    "date": "2026-12-07"
+   },
+   {
+    "balance": 1388155.25,
+    "date": "2026-12-12"
+   },
+   {
+    "balance": 1352054.5,
+    "date": "2026-12-20"
+   },
+   {
+    "balance": 1312054.5,
+    "date": "2026-12-28"
+   },
+   {
+    "balance": 1304064.5,
+    "date": "2026-12-30"
+   },
+   {
+    "balance": 1719564.5,
+    "date": "2027-01-05"
+   },
+   {
+    "balance": 1669564.5,
+    "date": "2027-01-06"
+   },
+   {
+    "balance": 1649641.0,
+    "date": "2027-01-07"
+   },
+   {
+    "balance": 1632450.25,
+    "date": "2027-01-12"
+   },
+   {
+    "balance": 1632450.25,
+    "date": "2027-01-15"
+   }
+  ],
+  "history_eur": [
+   {
+    "balance": 575.11,
+    "date": "2026-11-17"
+   },
+   {
+    "balance": 562.12,
+    "date": "2026-11-18"
+   },
+   {
+    "balance": 762.12,
+    "date": "2026-11-20"
+   },
+   {
+    "balance": 730.67,
+    "date": "2026-12-29"
+   },
+   {
+    "balance": 730.67,
+    "date": "2027-01-15"
+   }
+  ],
+  "partner_defaults": {
+   "category_id": 1,
+   "cost_center_id": 1,
+   "found": true,
+   "kind": "expense",
+   "location_id": 1
+  },
+  "rates": [
+   {
+    "currency": "EUR",
+    "date": "2026-12-29",
+    "id": 4,
+    "rate": 362.48013
+   },
+   {
+    "currency": "EUR",
+    "date": "2026-12-20",
+    "id": 3,
+    "rate": 362.48
+   },
+   {
+    "currency": "EUR",
+    "date": "2026-11-15",
+    "id": 2,
+    "rate": 386.25
+   },
+   {
+    "currency": "EUR",
+    "date": "2026-10-01",
+    "id": 1,
+    "rate": 392.4
+   }
+  ],
+  "report_category": {
+   "converted": true,
+   "currency": "HUF",
+   "date_from": "2026-10-01",
+   "date_to": "2027-01-31",
+   "missing_rates": [],
+   "prev_from": "2026-06-01",
+   "prev_to": "2026-09-30",
+   "prev_total": 0.0,
+   "rows": [
+    {
+     "children": [],
+     "id": 1,
+     "name": "Élelmiszer",
+     "prev": 0.0,
+     "total": 105988.25
+    },
+    {
+     "children": [],
+     "id": 7,
+     "name": "Jármű › Üzemanyag",
+     "prev": 0.0,
+     "total": 92760.0
+    },
+    {
+     "children": [],
+     "id": 5,
+     "name": "Lakás › Rezsi › Áram",
+     "prev": 0.0,
+     "total": 64381.5
+    },
+    {
+     "children": [],
+     "id": 8,
+     "name": "Szórakozás",
+     "prev": 0.0,
+     "total": 19857.89
+    },
+    {
+     "children": [],
+     "id": 2,
+     "name": "Élelmiszer › Pék áru",
+     "prev": 0.0,
+     "total": 9520.0
+    },
+    {
+     "children": [],
+     "id": 4,
+     "name": "Lakás › Rezsi",
+     "prev": 0.0,
+     "total": 7990.0
+    }
+   ],
+   "total": 300497.64
+  },
+  "report_category_top": {
+   "converted": true,
+   "currency": "HUF",
+   "date_from": "2026-10-01",
+   "date_to": "2027-01-31",
+   "missing_rates": [],
+   "prev_from": "2026-06-01",
+   "prev_to": "2026-09-30",
+   "prev_total": 0.0,
+   "rows": [
+    {
+     "children": [],
+     "id": 1,
+     "name": "Élelmiszer",
+     "prev": 0.0,
+     "total": 115508.25
+    },
+    {
+     "children": [],
+     "id": 6,
+     "name": "Jármű",
+     "prev": 0.0,
+     "total": 92760.0
+    },
+    {
+     "children": [],
+     "id": 3,
+     "name": "Lakás",
+     "prev": 0.0,
+     "total": 72371.5
+    },
+    {
+     "children": [],
+     "id": 8,
+     "name": "Szórakozás",
+     "prev": 0.0,
+     "total": 19857.89
+    }
+   ],
+   "total": 300497.64
+  },
+  "report_cost_center": {
+   "converted": true,
+   "currency": "HUF",
+   "date_from": "2026-10-01",
+   "date_to": "2027-01-31",
+   "missing_rates": [],
+   "prev_from": "2026-06-01",
+   "prev_to": "2026-09-30",
+   "prev_total": 0.0,
+   "rows": [
+    {
+     "children": [],
+     "id": 1,
+     "name": "Közös háztartás",
+     "prev": 0.0,
+     "total": 199279.75
+    },
+    {
+     "children": [],
+     "id": 2,
+     "name": "Saját",
+     "prev": 0.0,
+     "total": 101217.89
+    }
+   ],
+   "total": 300497.64
+  },
+  "report_income": {
+   "converted": true,
+   "currency": "HUF",
+   "date_from": "2026-10-01",
+   "date_to": "2027-01-31",
+   "missing_rates": [],
+   "prev_from": "2026-06-01",
+   "prev_to": "2026-09-30",
+   "prev_total": 0.0,
+   "rows": [
+    {
+     "children": [],
+     "id": 9,
+     "name": "Fizetés",
+     "prev": 0.0,
+     "total": 1656000.01
+    }
+   ],
+   "total": 1656000.01
+  },
+  "report_monthly": {
+   "converted": true,
+   "currency": "HUF",
+   "missing_rates": [],
+   "months": [
+    "2026-10",
+    "2026-11",
+    "2026-12",
+    "2027-01"
+   ],
+   "rows": [
+    {
+     "id": 1,
+     "name": "Élelmiszer",
+     "total": 115508.25,
+     "values": [
+      20230.5,
+      20551.5,
+      53532.75,
+      21193.5
+     ]
+    },
+    {
+     "id": 6,
+     "name": "Jármű",
+     "total": 92760.0,
+     "values": [
+      20940.0,
+      22440.0,
+      23940.0,
+      25440.0
+     ]
+    },
+    {
+     "id": 3,
+     "name": "Lakás",
+     "total": 72371.5,
+     "values": [
+      15000.0,
+      15730.25,
+      24450.5,
+      17190.75
+     ]
+    },
+    {
+     "id": 8,
+     "name": "Szórakozás",
+     "total": 19857.89,
+     "values": [
+      0.0,
+      5017.39,
+      14840.5,
+      0.0
+     ]
+    }
+   ],
+   "totals": [
+    56170.5,
+    63739.14,
+    116763.75,
+    63824.25
+   ]
+  },
+  "report_partner": {
+   "converted": false,
+   "currency": "HUF",
+   "date_from": "2026-10-01",
+   "date_to": "2027-01-31",
+   "missing_rates": [],
+   "prev_from": "2026-06-01",
+   "prev_to": "2026-09-30",
+   "prev_total": 0.0,
+   "rows": [
+    {
+     "children": [],
+     "id": 5,
+     "name": "Benzinkút",
+     "prev": 0.0,
+     "total": 92760.0
+    },
+    {
+     "children": [],
+     "id": 2,
+     "name": "Lidl",
+     "prev": 0.0,
+     "total": 77828.0
+    },
+    {
+     "children": [],
+     "id": 4,
+     "name": "Áramszolgáltató",
+     "prev": 0.0,
+     "total": 64381.5
+    },
+    {
+     "children": [],
+     "id": 6,
+     "name": "Hipermarket",
+     "prev": 0.0,
+     "total": 36100.75
+    },
+    {
+     "children": [],
+     "id": 10,
+     "name": "Internetszolgáltató",
+     "prev": 0.0,
+     "total": 7990.0
+    },
+    {
+     "children": [],
+     "id": 3,
+     "name": "Pékség",
+     "prev": 0.0,
+     "total": 5020.0
+    }
+   ],
+   "total": 284080.25
+  },
+  "schedules": [
+   {
+    "active": true,
+    "amount": 12.99,
+    "currency": "EUR",
+    "due": "2027-01-18",
+    "freq": "monthly",
+    "kind": "expense",
+    "name": "Streaming",
+    "next_due": "2027-01-18",
+    "overdue": 0,
+    "pending": [
+     {
+      "date": "2027-01-18",
+      "due": "2027-01-18",
+      "moved": false
+     }
+    ]
+   },
+   {
+    "active": true,
+    "amount": 7990.0,
+    "currency": "HUF",
+    "due": "2027-01-28",
+    "freq": "monthly",
+    "kind": "expense",
+    "name": "Internet",
+    "next_due": "2027-01-28",
+    "overdue": 0,
+    "pending": [
+     {
+      "date": "2027-01-28",
+      "due": "2027-01-28",
+      "moved": false
+     }
+    ]
+   },
+   {
+    "active": true,
+    "amount": 48000.0,
+    "currency": "HUF",
+    "due": "2027-02-01",
+    "freq": "yearly",
+    "kind": "expense",
+    "name": "Biztosítás",
+    "next_due": "2027-02-01",
+    "overdue": 0,
+    "pending": [
+     {
+      "date": "2027-02-01",
+      "due": "2027-02-01",
+      "moved": false
+     }
+    ]
+   },
+   {
+    "active": true,
+    "amount": 415500.0,
+    "currency": "HUF",
+    "due": "2027-02-05",
+    "freq": "monthly",
+    "kind": "income",
+    "name": "Fizetés",
+    "next_due": "2027-02-05",
+    "overdue": 0,
+    "pending": [
+     {
+      "date": "2027-02-05",
+      "due": "2027-02-05",
+      "moved": false
+     }
+    ]
+   }
+  ],
+  "statement": {
+   "converted": true,
+   "currency": "HUF",
+   "date_from": "2026-12-01",
+   "date_to": "2026-12-31",
+   "days": 31,
+   "expense": {
+    "count": 7,
+    "prev": 63739.14,
+    "total": 116763.75,
+    "tree": [
+     {
+      "children": [
+       {
+        "children": [],
+        "id": 1,
+        "name": "Élelmiszer",
+        "own": true,
+        "prev": 19301.5,
+        "total": 47772.75
+       },
+       {
+        "children": [],
+        "id": 2,
+        "name": "Pék áru",
+        "own": true,
+        "prev": 1250.0,
+        "total": 5760.0
+       }
+      ],
+      "id": 1,
+      "name": "Élelmiszer",
+      "own": false,
+      "prev": 20551.5,
+      "total": 53532.75
+     },
+     {
+      "children": [
+       {
+        "children": [
+         {
+          "children": [],
+          "id": 5,
+          "name": "Áram",
+          "own": true,
+          "prev": 15730.25,
+          "total": 16460.5
+         },
+         {
+          "children": [],
+          "id": 4,
+          "name": "Rezsi",
+          "own": true,
+          "prev": 0.0,
+          "total": 7990.0
+         }
+        ],
+        "id": 4,
+        "name": "Rezsi",
+        "own": false,
+        "prev": 15730.25,
+        "total": 24450.5
+       }
+      ],
+      "id": 3,
+      "name": "Lakás",
+      "own": false,
+      "prev": 15730.25,
+      "total": 24450.5
+     },
+     {
+      "children": [
+       {
+        "children": [],
+        "id": 7,
+        "name": "Üzemanyag",
+        "own": true,
+        "prev": 22440.0,
+        "total": 23940.0
+       }
+      ],
+      "id": 6,
+      "name": "Jármű",
+      "own": false,
+      "prev": 22440.0,
+      "total": 23940.0
+     },
+     {
+      "children": [],
+      "id": 8,
+      "name": "Szórakozás",
+      "own": true,
+      "prev": 5017.39,
+      "total": 14840.5
+     }
+    ]
+   },
+   "income": {
+    "count": 1,
+    "prev": 413500.0,
+    "total": 414500.0,
+    "tree": [
+     {
+      "children": [],
+      "id": 9,
+      "name": "Fizetés",
+      "own": true,
+      "prev": 413500.0,
+      "total": 414500.0
+     }
+    ]
+   },
+   "missing_rates": [],
+   "net": 297736.25,
+   "prev_from": "2026-11-01",
+   "prev_net": 349760.86,
+   "prev_to": "2026-11-30"
+  },
+  "summary": {
+   "due_count": 0,
+   "missing_rates": [],
+   "total_all": 3264523.62,
+   "totals": {
+    "EUR": 730.67,
+    "HUF": 2999670.26
+   }
+  },
+  "summary_due": [],
+  "tx": [
+   {
+    "account_id": 4,
+    "amount": 25440.0,
+    "balance": -52760.0,
+    "date": "2027-01-14",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 25440.0,
+      "category_id": 7,
+      "cost_center_id": 2,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Benzinkút",
+    "status": "UR",
+    "time": "19:45",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 17190.75,
+    "balance": 1632450.25,
+    "date": "2027-01-12",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 17190.75,
+      "category_id": 5,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Áramszolgáltató",
+    "status": "UR",
+    "time": "",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 1,
+    "amount": 0.01,
+    "balance": 19980.01,
+    "date": "2027-01-10",
+    "kind": "income",
+    "lines": [
+     {
+      "amount": 0.01,
+      "category_id": 9,
+      "cost_center_id": null,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Kerekítés",
+    "status": "UR",
+    "time": "",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 1,
+    "amount": 1270.0,
+    "balance": 19980.0,
+    "date": "2027-01-09",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 1270.0,
+      "category_id": 2,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": 1,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Pékség",
+    "status": "UR",
+    "time": "07:05",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 19923.5,
+    "balance": 1649641.0,
+    "date": "2027-01-07",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 19923.5,
+      "category_id": 1,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": 1,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Lidl",
+    "status": "UR",
+    "time": "17:20",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 50000.0,
+    "balance": 1669564.5,
+    "date": "2027-01-06",
+    "kind": "transfer",
+    "lines": [],
+    "location_id": null,
+    "note": "havi megtakarítás",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": null,
+    "status": "UR",
+    "time": "",
+    "to_account_id": 5,
+    "to_amount": null,
+    "to_balance": 1400000.0
+   },
+   {
+    "account_id": 2,
+    "amount": 415500.0,
+    "balance": 1719564.5,
+    "date": "2027-01-05",
+    "kind": "income",
+    "lines": [
+     {
+      "amount": 415500.0,
+      "category_id": 9,
+      "cost_center_id": null,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Munkahely",
+    "status": "RC",
+    "time": "08:00",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 7990.0,
+    "balance": 1304064.5,
+    "date": "2026-12-30",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 7990.0,
+      "category_id": 4,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "Internet",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Internetszolgáltató",
+    "status": "UR",
+    "time": "",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 3,
+    "amount": 31.45,
+    "balance": 730.67,
+    "date": "2026-12-29",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 31.45,
+      "category_id": 8,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": 1,
+    "note": "",
+    "orig_amount": 11400.0,
+    "orig_currency": "HUF",
+    "partner_name": "Étterem",
+    "status": "UR",
+    "time": "17:42",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 40000.0,
+    "balance": 1312054.5,
+    "date": "2026-12-28",
+    "kind": "transfer",
+    "lines": [],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": null,
+    "status": "UR",
+    "time": "",
+    "to_account_id": 4,
+    "to_amount": null,
+    "to_balance": -27320.0
+   },
+   {
+    "account_id": 2,
+    "amount": 36100.75,
+    "balance": 1352054.5,
+    "date": "2026-12-20",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 28160.25,
+      "category_id": 1,
+      "cost_center_id": 1,
+      "note": ""
+     },
+     {
+      "amount": 4500.0,
+      "category_id": 2,
+      "cost_center_id": 1,
+      "note": "kifli; zsemle"
+     },
+     {
+      "amount": 3440.5,
+      "category_id": 8,
+      "cost_center_id": 2,
+      "note": ""
+     }
+    ],
+    "location_id": 1,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Hipermarket",
+    "status": "UR",
+    "time": "09:41",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 4,
+    "amount": 23940.0,
+    "balance": -67320.0,
+    "date": "2026-12-14",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 23940.0,
+      "category_id": 7,
+      "cost_center_id": 2,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Benzinkút",
+    "status": "UR",
+    "time": "19:45",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 16460.5,
+    "balance": 1388155.25,
+    "date": "2026-12-12",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 16460.5,
+      "category_id": 5,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Áramszolgáltató",
+    "status": "UR",
+    "time": "",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 1,
+    "amount": 1260.0,
+    "balance": 21250.0,
+    "date": "2026-12-09",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 1260.0,
+      "category_id": 2,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": 1,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Pékség",
+    "status": "UR",
+    "time": "07:05",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 19612.5,
+    "balance": 1404615.75,
+    "date": "2026-12-07",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 19612.5,
+      "category_id": 1,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": 1,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Lidl",
+    "status": "UR",
+    "time": "17:20",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 50000.0,
+    "balance": 1424228.25,
+    "date": "2026-12-06",
+    "kind": "transfer",
+    "lines": [],
+    "location_id": null,
+    "note": "havi megtakarítás",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": null,
+    "status": "UR",
+    "time": "",
+    "to_account_id": 5,
+    "to_amount": null,
+    "to_balance": 1350000.0
+   },
+   {
+    "account_id": 2,
+    "amount": 414500.0,
+    "balance": 1474228.25,
+    "date": "2026-12-05",
+    "kind": "income",
+    "lines": [
+     {
+      "amount": 414500.0,
+      "category_id": 9,
+      "cost_center_id": null,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Munkahely",
+    "status": "RC",
+    "time": "08:00",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 77250.0,
+    "balance": 1059728.25,
+    "date": "2026-11-20",
+    "kind": "transfer",
+    "lines": [],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": null,
+    "status": "UR",
+    "time": "",
+    "to_account_id": 3,
+    "to_amount": 200.0,
+    "to_balance": 762.12
+   },
+   {
+    "account_id": 3,
+    "amount": 12.99,
+    "balance": 562.12,
+    "date": "2026-11-18",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 12.99,
+      "category_id": 8,
+      "cost_center_id": 2,
+      "note": ""
+     }
+    ],
+    "location_id": 2,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Streaming",
+    "status": "UR",
+    "time": "",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 4,
+    "amount": 22440.0,
+    "balance": -43380.0,
+    "date": "2026-11-14",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 22440.0,
+      "category_id": 7,
+      "cost_center_id": 2,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Benzinkút",
+    "status": "UR",
+    "time": "19:45",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 15730.25,
+    "balance": 1136978.25,
+    "date": "2026-11-12",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 15730.25,
+      "category_id": 5,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Áramszolgáltató",
+    "status": "UR",
+    "time": "",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 1,
+    "amount": 1250.0,
+    "balance": 22510.0,
+    "date": "2026-11-09",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 1250.0,
+      "category_id": 2,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": 1,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Pékség",
+    "status": "UR",
+    "time": "07:05",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 19301.5,
+    "balance": 1152708.5,
+    "date": "2026-11-07",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 19301.5,
+      "category_id": 1,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": 1,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Lidl",
+    "status": "UR",
+    "time": "17:20",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 50000.0,
+    "balance": 1172010.0,
+    "date": "2026-11-06",
+    "kind": "transfer",
+    "lines": [],
+    "location_id": null,
+    "note": "havi megtakarítás",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": null,
+    "status": "UR",
+    "time": "",
+    "to_account_id": 5,
+    "to_amount": null,
+    "to_balance": 1300000.0
+   },
+   {
+    "account_id": 2,
+    "amount": 413500.0,
+    "balance": 1222010.0,
+    "date": "2026-11-05",
+    "kind": "income",
+    "lines": [
+     {
+      "amount": 413500.0,
+      "category_id": 9,
+      "cost_center_id": null,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Munkahely",
+    "status": "RC",
+    "time": "08:00",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 4,
+    "amount": 20940.0,
+    "balance": -20940.0,
+    "date": "2026-10-14",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 20940.0,
+      "category_id": 7,
+      "cost_center_id": 2,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Benzinkút",
+    "status": "UR",
+    "time": "19:45",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 15000.0,
+    "balance": 808510.0,
+    "date": "2026-10-12",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 15000.0,
+      "category_id": 5,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Áramszolgáltató",
+    "status": "UR",
+    "time": "",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 1,
+    "amount": 1240.0,
+    "balance": 23760.0,
+    "date": "2026-10-09",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 1240.0,
+      "category_id": 2,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": 1,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Pékség",
+    "status": "UR",
+    "time": "07:05",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 18990.5,
+    "balance": 823510.0,
+    "date": "2026-10-07",
+    "kind": "expense",
+    "lines": [
+     {
+      "amount": 18990.5,
+      "category_id": 1,
+      "cost_center_id": 1,
+      "note": ""
+     }
+    ],
+    "location_id": 1,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Lidl",
+    "status": "UR",
+    "time": "17:20",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   },
+   {
+    "account_id": 2,
+    "amount": 50000.0,
+    "balance": 842500.5,
+    "date": "2026-10-06",
+    "kind": "transfer",
+    "lines": [],
+    "location_id": null,
+    "note": "havi megtakarítás",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": null,
+    "status": "UR",
+    "time": "",
+    "to_account_id": 5,
+    "to_amount": null,
+    "to_balance": 1250000.0
+   },
+   {
+    "account_id": 2,
+    "amount": 412500.0,
+    "balance": 892500.5,
+    "date": "2026-10-05",
+    "kind": "income",
+    "lines": [
+     {
+      "amount": 412500.0,
+      "category_id": 9,
+      "cost_center_id": null,
+      "note": ""
+     }
+    ],
+    "location_id": null,
+    "note": "",
+    "orig_amount": null,
+    "orig_currency": null,
+    "partner_name": "Munkahely",
+    "status": "RC",
+    "time": "08:00",
+    "to_account_id": null,
+    "to_amount": null,
+    "to_balance": null
+   }
+  ]
+ }
+}

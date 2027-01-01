@@ -21,6 +21,11 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from . import backup as _backup
+from .core import money
+from .core.dates import Clock
+from .core.exceptions import ValidationError
+
 SCHEMA_VERSION = 12
 
 KINDS = ("expense", "income", "transfer")
@@ -39,6 +44,9 @@ READ_METHODS = {
     "tx_get",
     "tx_export",
     "account_history",
+    "backup_list",
+    "backup_download",
+    "health",
     "partner_defaults",
     "schedule_list",
     "forecast",
@@ -64,6 +72,9 @@ WRITE_METHODS = {
     "schedule_skip",
     "ext_cover",
     "schedule_ext_force",
+    "backup_create",
+    "backup_delete",
+    "backup_restore",
     "import_financisto",
     "rate_save",
     "rate_delete",
@@ -260,19 +271,14 @@ _FIN_ACCOUNT_TYPES = {
 _FIN_FREQS = {"DAILY": "daily", "WEEKLY": "weekly", "MONTHLY": "monthly", "YEARLY": "yearly"}
 
 
-class ValidationError(ValueError):
-    """Hibás bemenet – az üzenet a felhasználónak megjeleníthető."""
-
-
 def _to_minor(value: Any) -> int:
     try:
-        return round(float(value) * 100)
+        return money.to_minor(value)
     except (TypeError, ValueError) as err:
         raise ValidationError("Érvénytelen összeg.") from err
 
 
-def _from_minor(value: int | None) -> float:
-    return (value or 0) / 100
+_from_minor = money.from_minor
 
 
 def _parse_date(value: Any, field: str = "dátum") -> date:
@@ -333,9 +339,12 @@ def _prev_range(d_from: date, d_to: date) -> tuple[date, date]:
 class Database:
     """Egyetlen SQLite fájl köré épített, szálbiztos adatréteg."""
 
-    def __init__(self, path: str, currency: str = "HUF") -> None:
+    def __init__(self, path: str, currency: str = "HUF", now: Any = None) -> None:
         self._path = path
         self._currency = (currency or "HUF").upper()
+        # Az idő forrása: az integráció a Home Assistant időzónás óráját adja át.
+        self._clock = Clock(now)
+        self.startup_backup: dict[str, Any] | None = None
         self._lock = threading.RLock()
         self._conn: sqlite3.Connection | None = None
 
@@ -345,6 +354,19 @@ class Database:
         conn = sqlite3.connect(self._path, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if 0 < version < SCHEMA_VERSION:
+            # Sémaváltás előtt mindig készül mentés: a frissítés nem veszélyeztetheti a meglévő adatokat.
+            self.startup_backup = _backup.create_backup(conn, self._path, "frissites", self._clock.now())
+        self._migrate(conn)
+        self._conn = conn
+
+    def _migrate(self, conn: sqlite3.Connection) -> None:
+        """A séma naprakésszé tétele – új és régi (akár mentésből visszaállított) adatbázison is."""
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            raise ValidationError(
+                "Az adatbázis újabb verzióval készült, mint a telepített integráció. Frissítsd az integrációt."
+            )
         if version == 1:
             # 0.1.0-s adatbázis: pénznem, kategória-hierarchia, helyek.
             conn.execute("PRAGMA foreign_keys = OFF")
@@ -370,7 +392,6 @@ class Database:
         conn.execute("UPDATE accounts SET currency = ? WHERE currency = ''", (self._currency,))
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
-        self._conn = conn
 
     def close(self) -> None:
         with self._lock:
@@ -403,6 +424,69 @@ class Database:
                 self._conn.rollback()
                 raise
 
+    # ------------------------------------------------- mentés, visszaállítás, ellenőrzés
+
+    def _backup_list(self) -> dict[str, Any]:
+        return {"folder": _backup.BACKUP_DIR, "items": _backup.list_backups(self._path)}
+
+    def _backup_create(self, reason: str = "kezi") -> dict[str, Any]:
+        if reason not in ("kezi", "napi"):
+            raise ValidationError("Ismeretlen mentési ok.")
+        if reason == "napi":
+            today = self._today().strftime("%Y%m%d")
+            for item in _backup.list_backups(self._path):
+                if item["reason"] == "napi" and item["name"].split("_")[2] == today:
+                    return item  # ma már készült napi mentés
+        return _backup.create_backup(self._conn, self._path, reason, self._clock.now())
+
+    def _backup_delete(self, name: str) -> dict[str, Any]:
+        _backup.delete_backup(self._path, name)
+        return {"ok": True}
+
+    def _backup_download(self, name: str) -> dict[str, Any]:
+        return {"name": name, "data_b64": base64.b64encode(_backup.read_backup(self._path, name)).decode()}
+
+    def _backup_restore(self, name: str) -> dict[str, Any]:
+        """Visszaállítás mentésből. Előtte a mostani állapotról is mentés készül, így visszacsinálható."""
+        safety = _backup.create_backup(self._conn, self._path, "visszaallitas", self._clock.now())
+        _backup.restore_into(self._conn, self._path, name)
+        self._conn.row_factory = sqlite3.Row
+        self._migrate(self._conn)  # régebbi verzió mentése is visszaállítható
+        return {"ok": True, "safety": safety["name"], "health": self._health()}
+
+    def _health(self) -> dict[str, Any]:
+        """Az adatbázis épsége és a könyvelés belső egyezései."""
+        problems: list[str] = []
+        result = self._one("PRAGMA integrity_check")[0]
+        if result != "ok":
+            problems.append(f"Sérült adatbázisfájl: {result}")
+        broken = self._q("PRAGMA foreign_key_check")
+        if broken:
+            problems.append(f"{len(broken)} sor nem létező rekordra hivatkozik.")
+        checks = (
+            ("bizonylat tételsorainak összege eltér a végösszegtől",
+             """SELECT COUNT(*) FROM transactions t WHERE t.kind != 'transfer'
+                AND t.amount != (SELECT COALESCE(SUM(l.amount), 0) FROM lines l WHERE l.transaction_id = t.id)"""),
+            ("átvezetésnek nincs célszámlája",
+             "SELECT COUNT(*) FROM transactions WHERE kind = 'transfer' AND to_account_id IS NULL"),
+            ("átvezetés forrása és célja ugyanaz a számla",
+             "SELECT COUNT(*) FROM transactions WHERE kind = 'transfer' AND to_account_id = account_id"),
+            ("bizonylat összege nem pozitív",
+             "SELECT COUNT(*) FROM transactions WHERE amount <= 0"),
+            ("nem átvezetés bizonylatnak célszámlája van",
+             "SELECT COUNT(*) FROM transactions WHERE kind != 'transfer' AND to_account_id IS NOT NULL"),
+        )
+        for label, sql in checks:
+            count = self._one(sql)[0]
+            if count:
+                problems.append(f"{count} {label}.")
+        counts = {
+            name: self._one(f"SELECT COUNT(*) FROM {name}")[0]
+            for name in ("accounts", "transactions", "lines", "schedules", "budgets")
+        }
+        return {"ok": not problems, "problems": problems, "counts": counts,
+                "schema_version": SCHEMA_VERSION, "checked": self._clock.stamp()}
+
     def _q(self, sql: str, args: tuple | list = ()) -> list[sqlite3.Row]:
         return self._conn.execute(sql, args).fetchall()
 
@@ -410,7 +494,7 @@ class Database:
         return self._conn.execute(sql, args).fetchone()
 
     def _today(self) -> date:
-        return date.today()
+        return self._clock.today()
 
     # ---------------------------------------------------------------- számlák
 
@@ -1044,7 +1128,7 @@ class Database:
                 "location_id": location_id,
                 "note": note,
                 "date": date or self._today().isoformat(),
-                "time": time if time is not None else datetime.now().strftime("%H:%M"),
+                "time": time if time is not None else self._clock.hhmm(),
                 "status": status,
                 "lines": [{"category_id": category_id, "cost_center_id": cost_center_id, "amount": amount}],
             }
@@ -1096,7 +1180,7 @@ class Database:
                    (date, kind, account_id, to_account_id, to_amount, partner_id, location_id,
                     amount, note, time, status, orig_currency, orig_amount, schedule_id, created_at)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (*values, schedule_id, datetime.now().isoformat(timespec="seconds")),
+                (*values, schedule_id, self._clock.stamp()),
             ).lastrowid
         self._conn.executemany(
             "INSERT INTO lines (transaction_id, category_id, cost_center_id, amount, note)"
@@ -2230,7 +2314,7 @@ class Database:
         if currency == self._currency:
             raise ValidationError("A fő pénznemhez nem kell árfolyam.")
         try:
-            value = float(str(rate).replace(",", "."))
+            value = float(money.to_decimal(rate))
         except (TypeError, ValueError) as err:
             raise ValidationError("Érvénytelen árfolyam.") from err
         if value <= 0:
@@ -2327,6 +2411,10 @@ class Database:
                 "Az adatbázis nem üres. Az importálás minden meglévő adatot lecserél – "
                 "ezt külön meg kell erősíteni."
             )
+        backup_name = None
+        if existing:
+            # A lecserélés előtt mentés készül a meglévő adatokról – az importálás így visszacsinálható.
+            backup_name = _backup.create_backup(self._conn, self._path, "import", self._clock.now())["name"]
         for table in ("ext_booked", "ext_links", "schedule_occ", "budget_cost_centers", "budget_categories", "budgets", "lines", "transactions", "schedules",
                       "accounts", "partners", "cost_centers", "locations", "rates"):
             self._conn.execute(f"DELETE FROM {table}")
@@ -2625,4 +2713,5 @@ class Database:
             rates=rates_loaded,
             balance_mismatches=mismatches,
         )
+        stats["backup"] = backup_name
         return stats

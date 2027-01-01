@@ -77,8 +77,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     domain_data = hass.data.setdefault(DOMAIN, {})
 
     currency = (entry.data.get(CONF_CURRENCY) or hass.config.currency or "HUF").upper()
-    db = Database(hass.config.path(DB_FILE), currency)
+    # Az adatréteg a Home Assistant időzónája szerinti órát kapja (a rendszeróra gyakran UTC).
+    db = Database(hass.config.path(DB_FILE), currency, now=dt_util.now)
     await hass.async_add_executor_job(db.open)
+    if db.startup_backup:
+        _LOGGER.info("Verziófrissítés előtt mentés készült: %s", db.startup_backup["name"])
+    health = await hass.async_add_executor_job(db.call, "health")
+    if not health["ok"]:
+        _LOGGER.warning("Az adatbázis ellenőrzése hibát talált: %s", "; ".join(health["problems"]))
 
     async def _update() -> dict[str, Any]:
         return await hass.async_add_executor_job(db.call, "summary")
@@ -146,6 +152,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
 
     async def _daily(_now) -> None:
+        try:
+            await hass.async_add_executor_job(db.call, "backup_create", {"reason": "napi"})
+        except Exception:  # noqa: BLE001 – a mentés hibája ne állítsa meg a napi frissítést
+            _LOGGER.exception("A napi automatikus mentés nem sikerült")
         await coordinator.async_refresh()
         await _async_notify_due(hass, push=True)
 
