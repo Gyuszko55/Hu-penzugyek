@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.11.0 (kísérleti változat)
+Verzió: 0.12.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -87,6 +87,12 @@ törlöd, újra megjelenik. A Rezsikövetőben már kifizetett számlák itt nem
 - **Kategória kiválasztása fából:** a mezőben csak a kiválasztott szint neve áll (pl. „Áram (villany)”).
   Koppintásra a kategóriafa nyílik: a nyíl kibontja az alkategóriákat (Lakás → Rezsi → Áram), a névre
   koppintva az a szint lesz kiválasztva – főkategória is választható, és később tovább bontható.
+- **Gyors rögzítés:** új bizonylatnál az utoljára használt számla az alapérték. A „Mentés és új” gomb
+  mentés után rögtön új bizonylatot nyit ugyanazzal a számlával, dátummal és időponttal. Ismert partner
+  kiválasztásakor az üres kategória, költséghely és hely a partner legutóbbi bizonylata alapján töltődik ki.
+  Az űrlap alján a törlés kuka, a másolat dupla lap ikon.
+- **Exportálás:** a Bizonylatok fülön az „Exportálás” gomb a szűrt bizonylatokat CSV-fájlba menti,
+  tételsoronként (pontosvesszővel tagolva, tizedesvesszővel – az Excel közvetlenül megnyitja).
 - **Devizában fizetett tétel:** a „Pénznem” sor alapértéke „A számláéval megegyező”; a listából megadható, miben fizettél, ha az eltér a számla
   pénznemétől (pl. EUR számláról forintban). Ilyenkor két összeg és az átváltási árfolyam látszik; bármelyik
   kettőből kiszámolja a harmadikat. Mentéskor az árfolyam a nap árfolyamaként is rögzül, ha a két pénznem
@@ -167,7 +173,24 @@ Az integráció „Beállítás” gombja alatt:
 Minden adat a `config/hu_penzugyek.db` SQLite fájlban van, így a Home Assistant
 mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
-## Ismert korlátok (0.11.0)
+## Bizonylat felvétele automatizmusból
+
+A `hu_penzugyek.add_transaction` szolgáltatással szkriptből, automatizmusból (pl. NFC-címke) vagy
+hangvezérlésből is rögzíthető kiadás vagy bevétel. A számla, a kategória, a költséghely és a hely név
+szerint adható meg; ismert partnernél a hiányzó mezők a legutóbbi bizonylatából töltődnek ki.
+
+```yaml
+action: hu_penzugyek.add_transaction
+data:
+  account: Revolut HUF
+  amount: 1240
+  partner: Európa Pékség
+```
+
+A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
+darabszámmal és végösszeggel.
+
+## Ismert korlátok (0.12.0)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

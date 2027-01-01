@@ -63,6 +63,8 @@ const IB = {
   minus: '<path d="M6 12h12"/>',
   plus: '<path d="M12 6v12M6 12h12"/>',
   split: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  copy: '<rect x="9" y="9" width="11" height="12" rx="2"/><path d="M15 9V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/>',
   calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',
 };
 const NONE = "(nincs megadva)";
@@ -211,6 +213,9 @@ const STYLE = `
   #remain { font-size:13.5px; }
   .actions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
   .actions .left { margin-right:auto; }
+  .actions.tight { flex-wrap:nowrap; gap:4px; align-items:center; }
+  .actions.tight .btn { padding-left:9px; padding-right:9px; white-space:nowrap; }
+  .actions.tight .ib { width:36px; }
   :host { --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s0:#9c9c9c; }
   :host(.dark) { --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s0:#7a7a7a; }
   .chart { max-width:620px; }
@@ -787,7 +792,8 @@ class HuPenzugyekPanel extends HTMLElement {
         <label>Számla<select data-flt="account_id">${this._options(this._boot.accounts, f.account_id, "Mind")}</select></label>
         <label>Keresés<input type="search" data-flt="search" value="${esc(f.search)}" placeholder="partner, megjegyzés"></label>
       </div></div>
-      <div class="card"><h2>Bizonylatok (${list.length})</h2>
+      <div class="card"><div style="display:flex;align-items:center;gap:8px"><h2 class="grow" style="margin:0">Bizonylatok (${list.length})</h2>
+          <button class="btn" data-act="tx-export" title="A szűrt bizonylatok letöltése CSV-fájlban">Exportálás</button></div>
         <div class="s">Kiadás ${sums("expense")} · Bevétel ${sums("income")}</div>
         ${list.map((tx) => this._txRow(tx)).join("") || `<div class="empty">Nincs találat.</div>`}</div>`;
   }
@@ -1251,11 +1257,20 @@ class HuPenzugyekPanel extends HTMLElement {
         <div class="actions"><button class="btn primary" data-act="dlg-close">Bezár</button></div></div></div>`;
     }
     const inner = d.type === "tx" ? this._dialogTx(d) : this._dialogSimple(d);
-    const del = d.onDelete ? `<button class="btn left" data-act="dlg-del">Törlés</button>` : "";
+    const isTx = d.type === "tx" && d.mode === "tx";
+    const icon = (cls, act, title, path) =>
+      `<button type="button" class="ib ${cls}" data-act="${act}" title="${title}" aria-label="${title}"><svg viewBox="0 0 24 24" aria-hidden="true" style="stroke-width:2">${path}</svg></button>`;
+    // A bizonylatnál a törlés kuka, a másolat dupla lap ikon; a Mégse szöveg marad.
+    const del = !d.onDelete
+      ? ""
+      : isTx
+        ? icon("minus left", "dlg-del", "Törlés", IB.trash)
+        : `<button class="btn left" data-act="dlg-del">Törlés</button>`;
     return `<div class="overlay"><div class="dlg"><h2>${esc(d.title)}</h2>${inner}
-      <div class="actions">${del}
-        ${d.type === "tx" && d.mode === "tx" && d.v.id ? `<button class="btn" data-act="tx-copy">Másolat</button>` : ""}
+      <div class="actions ${isTx ? "tight" : ""}">${del}
+        ${isTx && d.v.id ? icon("split", "tx-copy", "Másolat készítése", IB.copy) : ""}
         <button class="btn" data-act="dlg-close">Mégse</button>
+        ${isTx && !d.ext ? `<button class="btn" data-act="dlg-save-new" title="Mentés, majd új bizonylat ugyanezzel a számlával, dátummal és időponttal">Mentés és új</button>` : ""}
         <button class="btn ${d.danger ? "danger" : "primary"}" data-act="dlg-save">${esc(d.saveLabel || "Mentés")}</button>
       </div></div></div>`;
   }
@@ -1441,6 +1456,48 @@ class HuPenzugyekPanel extends HTMLElement {
       ? `<label class="check"><input type="checkbox" data-f="active" ${v.active ? "checked" : ""}> Aktív</label>`
       : "";
     return `${header}${dateFields}${rows.join("")}${active}${this._extNote(d)}`;
+  }
+
+  // Új bizonylatnál a partner legutóbbi kategóriája, költséghelye és helye kerül az üres mezőkbe.
+  _partnerFill() {
+    const d = this._dlg;
+    const name = (d.v.partner_name || "").trim();
+    if (!name || d.v.id || d.split || d.v.kind === "transfer") return;
+    const known = this._boot.partners.some((p) => p.name.toLowerCase() === name.toLowerCase());
+    if (!known) return;
+    this._run(async () => {
+      const res = await this._api("partner_defaults", { name });
+      if (!res.found || this._dlg !== d || d.split) return;
+      const line = d.lines[0];
+      let filled = false;
+      const put = (target, key, value) => {
+        if (value && !target[key]) {
+          target[key] = value;
+          filled = true;
+        }
+      };
+      put(line, "category_id", res.category_id);
+      put(line, "cost_center_id", res.cost_center_id);
+      if (d.mode === "tx") put(d.v, "location_id", res.location_id);
+      if (filled) this._render();
+    });
+  }
+
+  async _exportTx() {
+    const f = this._txFilter;
+    const res = await this._api("tx_export", {
+      date_from: f.date_from || null,
+      date_to: f.date_to || null,
+      account_id: idOrNull(f.account_id),
+      search: f.search || null,
+    });
+    const url = URL.createObjectURL(new Blob([res.csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = res.filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    this._toast(`${res.count} bizonylat exportálva: ${res.filename}`);
   }
 
   // ------------------------------------------------ devizában fizetett tétel
@@ -1701,7 +1758,12 @@ class HuPenzugyekPanel extends HTMLElement {
 
   _openTx(mode, src) {
     this._subs = [];
-    const firstAccount = (this._boot.accounts.find((a) => !a.archived) || {}).id || "";
+    // Új bizonylatnál az utoljára használt számla az alapérték.
+    const usable = (id) => this._boot.accounts.some((a) => a.id === Number(id) && !a.archived);
+    const firstAccount =
+      [this._lastAccount, this._boot.last_account_id].find((id) => id && usable(id)) ||
+      (this._boot.accounts.find((a) => !a.archived) || {}).id ||
+      "";
     const s = src || {};
     const v = {
       id: s.id || null,
@@ -2281,6 +2343,7 @@ class HuPenzugyekPanel extends HTMLElement {
       if (d.type === "tx") {
         const f = el.dataset.f;
         if (f === "amount" && !d.split && d.lines[0]) d.lines[0].amount = value;
+        if (isChange && f === "partner_name") this._partnerFill();
         if (isChange && (f === "orig_currency" || f === "account_id")) this._fxStart();
         else if (f === "orig_amount" || f === "amount" || f === "fx_rate") this._fxSync(f);
         this._updateRemain();
@@ -2339,6 +2402,9 @@ class HuPenzugyekPanel extends HTMLElement {
           break;
         }
         this._openTx("tx");
+        break;
+      case "tx-export":
+        this._run(() => this._exportTx());
         break;
       case "tx-edit":
         this._run(async () => this._openTx("tx", await this._api("tx_get", { id })));
@@ -2632,10 +2698,20 @@ class HuPenzugyekPanel extends HTMLElement {
         this._render();
         break;
       case "dlg-save":
+      case "dlg-save-new":
         this._run(async () => {
           await d.onSave(d.v);
+          const again = act === "dlg-save-new" ? { account_id: d.v.account_id, date: d.v.date, time: d.v.time } : null;
+          if (d.type === "tx" && d.mode === "tx") this._lastAccount = d.v.account_id;
           this._dlg = null;
           await this._load();
+          if (again) {
+            // Mentés és új: a számla, a dátum és az időpont megmarad.
+            this._afterSave = null;
+            this._openTx("tx", again);
+            this._toast("Mentve – jöhet a következő bizonylat.");
+            return;
+          }
           if (this._afterSave) {
             const back = this._afterSave;
             this._afterSave = null;

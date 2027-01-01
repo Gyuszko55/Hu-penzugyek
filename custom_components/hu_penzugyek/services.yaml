@@ -1,0 +1,72 @@
+add_transaction:
+  name: Bizonylat felvétele
+  description: >-
+    Kiadás vagy bevétel rögzítése név szerint megadott számlára. Ha a partnernek volt már
+    bizonylata, a hiányzó kategória, költséghely és hely annak alapján töltődik ki.
+  fields:
+    account:
+      name: Számla
+      description: A számla neve, ahogy a Pénzügyekben szerepel.
+      required: true
+      example: Revolut HUF
+      selector:
+        text:
+    amount:
+      name: Összeg
+      description: A bizonylat összege a számla pénznemében.
+      required: true
+      example: 1240
+      selector:
+        number:
+          min: 0
+          step: 0.01
+          mode: box
+    kind:
+      name: Típus
+      description: Kiadás vagy bevétel.
+      default: expense
+      selector:
+        select:
+          options:
+            - label: Kiadás
+              value: expense
+            - label: Bevétel
+              value: income
+    partner:
+      name: Partner
+      description: A partner neve; ha még nincs ilyen, létrejön.
+      example: Lidl
+      selector:
+        text:
+    category:
+      name: Kategória
+      description: A kategória neve (csak a saját neve, a főkategória nélkül).
+      example: Élelmiszer
+      selector:
+        text:
+    cost_center:
+      name: Költséghely
+      description: A költséghely (projekt) neve.
+      selector:
+        text:
+    location:
+      name: Hely
+      description: A hely neve (helység, város vagy online).
+      selector:
+        text:
+    note:
+      name: Megjegyzés
+      selector:
+        text:
+    date:
+      name: Dátum
+      description: ÉÉÉÉ-HH-NN formában; üresen a mai nap.
+      example: "2027-01-01"
+      selector:
+        text:
+    time:
+      name: Időpont
+      description: ÓÓ:PP formában; üresen a mostani idő.
+      example: "17:42"
+      selector:
+        text:

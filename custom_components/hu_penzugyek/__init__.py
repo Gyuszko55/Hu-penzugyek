@@ -14,10 +14,13 @@ from homeassistant.components import frontend, panel_custom, persistent_notifica
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_ALLOW_NON_ADMIN,
@@ -37,6 +40,21 @@ _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR]
 NOTIFICATION_ID = f"{DOMAIN}_due"
+SERVICE_ADD = "add_transaction"
+SERVICE_ADD_SCHEMA = vol.Schema(
+    {
+        vol.Required("account"): cv.string,
+        vol.Required("amount"): vol.Coerce(float),
+        vol.Optional("kind", default="expense"): vol.In(["expense", "income"]),
+        vol.Optional("partner"): cv.string,
+        vol.Optional("category"): cv.string,
+        vol.Optional("cost_center"): cv.string,
+        vol.Optional("location"): cv.string,
+        vol.Optional("note"): cv.string,
+        vol.Optional("date"): cv.string,
+        vol.Optional("time"): cv.string,
+    }
+)
 
 
 @dataclass
@@ -110,6 +128,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+    async def _add_transaction(call: ServiceCall) -> ServiceResponse:
+        """Bizonylat felvétele automatizmusból, szkriptből vagy hangvezérlésből."""
+        try:
+            result = await hass.async_add_executor_job(db.call, "quick_add", dict(call.data))
+        except ValidationError as err:
+            raise ServiceValidationError(str(err)) from err
+        _async_after_write(hass)
+        return {"id": result["id"]}
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADD,
+        _add_transaction,
+        schema=SERVICE_ADD_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
     async def _daily(_now) -> None:
         await coordinator.async_refresh()
         await _async_notify_due(hass, push=True)
@@ -126,6 +161,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         frontend.async_remove_panel(hass, PANEL_URL)
+        hass.services.async_remove(DOMAIN, SERVICE_ADD)
         runtime = hass.data[DOMAIN].pop("runtime", None)
         if runtime is not None:
             await hass.async_add_executor_job(runtime.db.close)
@@ -134,6 +170,32 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+def due_digest(due: list[dict[str, Any]], currency: str, today: str) -> str:
+    """Az esedékes tételek két csoportban (lejárt, ma esedékes), csoportonként összeggel."""
+
+    def money(value: float, cur: str) -> str:
+        return f"{format(value, ',.0f').replace(',', ' ')} {cur}"
+
+    parts = []
+    for title, items in (
+        ("Lejárt", [i for i in due if i["next_due"] < today]),
+        ("Ma esedékes", [i for i in due if i["next_due"] >= today]),
+    ):
+        if not items:
+            continue
+        totals: dict[str, float] = {}
+        for item in items:
+            cur = item.get("currency", currency)
+            totals[cur] = totals.get(cur, 0) + item["amount"]
+        total = " + ".join(money(v, c) for c, v in totals.items())
+        parts.append(f"**{title}** ({len(items)} tétel, {total})")
+        parts += [
+            f"- {item['next_due']}: {item['name']} – {money(item['amount'], item.get('currency', currency))}"
+            for item in items
+        ]
+    return "\n".join(parts)
 
 
 async def _async_notify_due(hass: HomeAssistant, push: bool) -> None:
@@ -145,11 +207,7 @@ async def _async_notify_due(hass: HomeAssistant, push: bool) -> None:
     if not due:
         persistent_notification.async_dismiss(hass, NOTIFICATION_ID)
         return
-    rows = "\n".join(
-        f"- {item['next_due']}: {item['name']} – "
-        f"{format(item['amount'], ',.0f').replace(',', ' ')} {item.get('currency', runtime.currency)}"
-        for item in due
-    )
+    rows = due_digest(due, runtime.currency, dt_util.now().date().isoformat())
     message = (
         f"{len(due)} ütemezett tétel vár megerősítésre:\n{rows}\n\n"
         f"[Megnyitás](/{PANEL_URL})"
@@ -168,7 +226,7 @@ async def _async_notify_due(hass: HomeAssistant, push: bool) -> None:
         service,
         {
             "title": "Pénzügyek – esedékes tételek",
-            "message": f"{len(due)} ütemezett tétel vár megerősítésre.\n{rows}",
+            "message": f"{len(due)} ütemezett tétel vár megerősítésre.\n{rows.replace('**', '')}",
         },
     )
 

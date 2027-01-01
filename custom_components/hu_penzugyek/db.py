@@ -37,6 +37,8 @@ READ_METHODS = {
     "summary",
     "tx_list",
     "tx_get",
+    "tx_export",
+    "partner_defaults",
     "schedule_list",
     "forecast",
     "report",
@@ -54,6 +56,7 @@ WRITE_METHODS = {
     "master_delete",
     "tx_save",
     "tx_delete",
+    "quick_add",
     "schedule_save",
     "schedule_delete",
     "schedule_confirm",
@@ -875,6 +878,130 @@ class Database:
             args += [f"%{search.strip()}%"] * 3
         clause = "WHERE " + " AND ".join(where) if where else ""
         return self._tx_rows(clause, args, min(max(int(limit), 1), 1000), max(int(offset), 0))
+
+    def _partner_defaults(self, name: str | None = None) -> dict[str, Any]:
+        """A partner legutóbbi bizonylatának kategóriája, költséghelye és helye (kitöltési javaslat)."""
+        row = self._one(
+            """SELECT t.id, t.kind, t.location_id FROM transactions t
+               JOIN partners p ON p.id = t.partner_id
+               WHERE p.name = ? COLLATE NOCASE AND t.kind != 'transfer'
+               ORDER BY t.date DESC, t.time DESC, t.id DESC LIMIT 1""",
+            ((name or "").strip(),),
+        )
+        if not row:
+            return {"found": False}
+        line = self._one(
+            "SELECT category_id, cost_center_id FROM lines WHERE transaction_id = ?"
+            " ORDER BY amount DESC, id LIMIT 1",
+            (row["id"],),
+        )
+        return {
+            "found": True,
+            "kind": row["kind"],
+            "location_id": row["location_id"],
+            "category_id": line["category_id"] if line else None,
+            "cost_center_id": line["cost_center_id"] if line else None,
+        }
+
+    def _tx_export(self, **filters: Any) -> dict[str, Any]:
+        """A szűrt bizonylatok CSV-ben, tételsoronként (pontosvesszővel, tizedesvesszővel – Excelhez)."""
+        filters.pop("limit", None)
+        filters.pop("offset", None)
+        rows = []
+        offset = 0
+        while True:
+            page = self._tx_list(**filters, limit=1000, offset=offset)
+            rows += page
+            if len(page) < 1000:
+                break
+            offset += 1000
+
+        def num(value: Any) -> str:
+            return "" if value is None else f"{value:.2f}".replace(".", ",")
+
+        def cell(value: Any) -> str:
+            text = "" if value is None else str(value)
+            if text[:1] in ("=", "+", "@") or (text[:1] == "-" and not text[1:2].isdigit()):
+                text = "'" + text  # táblázatkezelőben ne fusson képletként
+            return '"' + text.replace('"', '""') + '"' if any(c in text for c in ';"\n\r') else text
+
+        kinds = {"expense": "Kiadás", "income": "Bevétel", "transfer": "Átvezetés"}
+        head = ["Dátum", "Idő", "Típus", "Számla", "Célszámla", "Partner", "Hely", "Kategória",
+                "Költséghely", "Összeg", "Pénznem", "Bizonylat összege", "Eredeti összeg",
+                "Eredeti pénznem", "Jóváírt összeg", "Állapot", "Megjegyzés", "Tétel megjegyzése"]
+        out = [";".join(head)]
+        for tx in rows:
+            sign = -1 if tx["kind"] == "expense" else 1
+            lines = tx["lines"] or [{"category_name": None, "cost_center_name": None,
+                                     "amount": tx["amount"], "note": ""}]
+            for ln in lines:
+                out.append(";".join([
+                    cell(tx["date"]), cell(tx["time"]), kinds[tx["kind"]], cell(tx["account_name"]),
+                    cell(tx["to_account_name"]), cell(tx["partner_name"]), cell(tx["location_name"]),
+                    cell(ln["category_name"]), cell(ln["cost_center_name"]),
+                    num(sign * ln["amount"] if tx["kind"] != "transfer" else ln["amount"]),
+                    cell(tx["currency"]), num(sign * tx["amount"] if tx["kind"] != "transfer" else tx["amount"]),
+                    num(sign * tx["orig_amount"] if tx["orig_amount"] else None),
+                    cell(tx["orig_currency"]), num(tx["to_amount"]), cell(tx["status"]),
+                    cell(tx["note"]), cell(ln["note"]),
+                ]))
+        return {"filename": f"bizonylatok_{self._today().isoformat()}.csv",
+                "csv": "\ufeff" + "\r\n".join(out) + "\r\n", "count": len(rows)}
+
+    def _quick_add(
+        self,
+        account: str,
+        amount: Any,
+        kind: str = "expense",
+        partner: str | None = None,
+        category: str | None = None,
+        cost_center: str | None = None,
+        location: str | None = None,
+        note: str | None = None,
+        date: str | None = None,
+        time: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        """Bizonylat felvétele nevekkel (Home Assistant-szolgáltatásból, automatizmusból)."""
+        if kind not in ("expense", "income"):
+            raise ValidationError("A típus kiadás (expense) vagy bevétel (income) lehet.")
+
+        def find(table: str, name: str | None, label: str) -> int | None:
+            name = (name or "").strip()
+            if not name:
+                return None
+            rows = self._q(f"SELECT id FROM {table} WHERE name = ? COLLATE NOCASE", (name,))
+            if not rows:
+                raise ValidationError(f"Nincs ilyen {label}: {name}")
+            if len(rows) > 1:
+                raise ValidationError(f"Több ilyen nevű {label} van: {name}")
+            return rows[0]["id"]
+
+        account_id = find("accounts", account, "számla")
+        if not account_id:
+            raise ValidationError("A számla megadása kötelező.")
+        defaults = self._partner_defaults(partner) if partner else {"found": False}
+        category_id = find("categories", category, "kategória")
+        cost_center_id = find("cost_centers", cost_center, "költséghely")
+        location_id = find("locations", location, "hely")
+        if defaults["found"]:
+            category_id = category_id or defaults["category_id"]
+            cost_center_id = cost_center_id or defaults["cost_center_id"]
+            location_id = location_id or defaults["location_id"]
+        return self._tx_save(
+            {
+                "kind": kind,
+                "account_id": account_id,
+                "amount": amount,
+                "partner_name": partner,
+                "location_id": location_id,
+                "note": note,
+                "date": date or self._today().isoformat(),
+                "time": time if time is not None else datetime.now().strftime("%H:%M"),
+                "status": status,
+                "lines": [{"category_id": category_id, "cost_center_id": cost_center_id, "amount": amount}],
+            }
+        )
 
     def _tx_get(self, id: int) -> dict[str, Any]:
         rows = self._tx_rows("WHERE t.id = ?", [int(id)], 1, 0)
@@ -1919,6 +2046,14 @@ class Database:
             "locations": self._master_list("locations"),
             "rates": self._rate_list(),
             "settings": {r["key"]: r["value"] for r in self._q("SELECT key, value FROM settings")},
+            # Az utoljára rögzített bizonylat számlája: új bizonylatnál ez az alapérték.
+            "last_account_id": (
+                self._one(
+                    "SELECT t.account_id AS id FROM transactions t JOIN accounts a ON a.id = t.account_id"
+                    " WHERE a.archived = 0 ORDER BY t.id DESC LIMIT 1"
+                )
+                or {"id": None}
+            )["id"],
             "summary": self._summary(),
         }
 
