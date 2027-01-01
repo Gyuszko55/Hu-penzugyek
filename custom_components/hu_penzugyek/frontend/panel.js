@@ -59,6 +59,8 @@ const ICONS = {
   master: '<path d="M4 7h16M4 12h16M4 17h16"/>',
 };
 const NONE = "(nincs megadva)";
+// Az ütemezéseknél és a Rezsikövető fizetendőinél ennyi napra előre látszanak a tételek (a lejártak mindig).
+const HORIZON_DAYS = 30;
 // Fizetési állapot a Financisto szerint; a listában a sor bal szélén színes sáv jelzi.
 const STATUS = {
   UR: "○ Nem egyeztetett",
@@ -302,7 +304,7 @@ class HuPenzugyekPanel extends HTMLElement {
       });
     } else if (this._view === "sched") {
       const until = new Date();
-      until.setDate(until.getDate() + 60);
+      until.setDate(until.getDate() + HORIZON_DAYS);
       d.sched = await this._api("schedule_list");
       d.forecast = await this._api("forecast", { until: iso(until) });
       await this._loadRezsi();
@@ -756,8 +758,14 @@ class HuPenzugyekPanel extends HTMLElement {
   }
 
   _viewSched() {
-    const list = this._data.sched || [];
+    const every = this._data.sched || [];
     const fc = this._data.forecast;
+    const end = new Date(`${this._boot.summary.today}T00:00:00`);
+    end.setDate(end.getDate() + HORIZON_DAYS);
+    const limit = iso(end);
+    // Alapból csak a lejárt és a következő 30 napban esedékes ütemezések; a teljes lista külön kérhető.
+    const soon = every.filter((s) => s.active && s.pending.some((o) => o.due <= limit));
+    const list = this._schedAll ? every : soon;
     const rows = list
       .map((s) => {
         const first = s.pending[0];
@@ -796,9 +804,16 @@ class HuPenzugyekPanel extends HTMLElement {
         <div class="scroll"><table><tr><th>Számla</th><th>Jelenlegi</th><th>Várható</th></tr>${accounts}</table></div>
         ${items || `<div class="empty">Nincs tervezett tétel ebben az időszakban.</div>`}</div>`;
     }
+    const hidden = every.length - soon.length;
+    const toggle = hidden
+      ? `<div style="margin-top:8px"><span class="link s" data-act="sch-all">${
+          this._schedAll ? `Csak a lejártak és a következő ${HORIZON_DAYS} nap` : `Minden ütemezés mutatása (még ${hidden})`
+        }</span></div>`
+      : "";
     return `${this._rezsiCard()}<div class="card"><h2><span class="grow">Ütemezett tételek</span>
         <button class="btn primary" data-act="sch-new">+ Új ütemezés</button></h2>
-        ${rows || `<div class="empty">Még nincs ütemezett tétel.</div>`}</div>${forecast}`;
+        <div class="s">${this._schedAll ? "Minden ütemezés, a lezártakkal együtt." : `A lejárt és a következő ${HORIZON_DAYS} napban esedékes tételek.`}</div>
+        ${rows || `<div class="empty">${every.length ? `Nincs lejárt vagy ${HORIZON_DAYS} napon belül esedékes tétel.` : "Még nincs ütemezett tétel."}</div>`}${toggle}</div>${forecast}`;
   }
 
   _viewReports() {
@@ -1417,7 +1432,9 @@ class HuPenzugyekPanel extends HTMLElement {
     if (!components.includes("hu_rezsi")) return;
     try {
       const [adat, ext] = await Promise.all([this._hass.callWS({ type: "hu_rezsi/adatok" }), this._api("ext_state")]);
-      const now = this._boot.summary.today;
+      const end = new Date(`${this._boot.summary.today}T00:00:00`);
+      end.setDate(end.getDate() + HORIZON_DAYS);
+      const limit = iso(end);
       const items = [];
       const allHomes = (adat.haztartasok || []).map((h) => ({ entry_id: h.entry_id, nev: h.nev }));
       // Törzsadatok → Rezsikövető: a kiválasztott háztartás számít; „Mind” (vagy már nem létező) esetén az összes.
@@ -1459,17 +1476,17 @@ class HuPenzugyekPanel extends HTMLElement {
               name: tetel && tetel.nev ? tetel.nev : f.nev,
               partner: (tetel && tetel.szolgaltato) || base.partner,
             };
+            // Csak a ki nem fizetett számlák: a lejártak mind, a többi a következő 30 napból.
             if (x.penztar_jelleg === "nyitott") {
-              items.push({ ...item, state: "open", due: String(fz.utemezett || fz.hatarido || x.hatarido || x.kelte).slice(0, 10) });
-            } else if (x.penztar_jelleg === "kifizetve" && fz.datum) {
-              const paid = String(fz.datum).slice(0, 10);
-              if ((Date.parse(now) - Date.parse(paid)) / 864e5 <= 62) items.push({ ...item, state: "paid", due: paid });
+              const due = String(fz.utemezett || fz.hatarido || x.hatarido || x.kelte).slice(0, 10);
+              if (due <= limit) items.push({ ...item, state: "open", due });
             }
           }
           for (const v of f.varhato || []) {
             const amount = Number(v.penztar_osszeg !== undefined && v.penztar_osszeg !== null ? v.penztar_osszeg : v.osszeg) || 0;
-            if (amount <= 0) continue;
-            items.push({ ...base, state: "expected", key: null, amount, name: v.nev || f.nev, due: String(v.hatarido || v.kelte).slice(0, 10) });
+            const due = String(v.hatarido || v.kelte).slice(0, 10);
+            if (amount <= 0 || due > limit) continue;
+            items.push({ ...base, state: "expected", key: null, amount, name: v.nev || f.nev, due });
           }
         }
       }
@@ -1504,12 +1521,9 @@ class HuPenzugyekPanel extends HTMLElement {
     const r = this._rezsi;
     if (!r || r.error) return "";
     const open = r.items.filter((i) => i.state === "open");
-    const paid = r.items.filter((i) => i.state === "paid");
-    if (!open.length && !paid.length) return "";
+    if (!open.length) return "";
     const late = open.filter((i) => i.due < this._boot.summary.today).length;
-    const parts = [];
-    if (open.length) parts.push(`${open.length} fizetendő számla${late ? `, ebből ${late} lejárt` : ""}`);
-    if (paid.length) parts.push(`${paid.length} kifizetett, könyvelésre vár`);
+    const parts = [`${open.length} fizetendő számla${late ? `, ebből ${late} lejárt` : ""}`];
     return `<div class="card"><div class="row click" data-act="nav" data-view="sched">
       <div class="grow"><div class="t"><b>Rezsikövető</b></div><div class="s">${parts.join(" · ")}</div></div>
       <div class="amt">${this._money(open.reduce((a, i) => a + i.amount, 0), "HUF")}</div></div></div>`;
@@ -1553,18 +1567,13 @@ class HuPenzugyekPanel extends HTMLElement {
           ${list.map(row).join("")}`;
       })
       .join("");
-    const paid = r.items.filter((i) => i.state === "paid");
-    const paidBlock = paid.length
-      ? `<div class="sect"><span class="grow">Kifizetve a Rezsikövetőben – könyvelésre vár</span><span class="amt">${M(paid.reduce((a, i) => a + i.amount, 0))}</span></div>
-         ${paid.map(row).join("")}`
-      : "";
     const scope =
       r.allHomes.length > 1
         ? `<div class="s">Háztartás: <b>${esc(r.homes === 1 ? (r.allHomes.find((h) => h.entry_id === r.chosen) || {}).nev : "mind")}</b> (a Törzsadatok fülön választható)</div>`
         : "";
     return `<div class="card"><h2>Rezsikövető – fizetendők</h2>${scope}
-      <div class="s">Ezek a tételek a Rezsikövetőből jönnek, ott van az elsődleges nyilvántartásuk. Ami itt szerepel, ahhoz nem kell saját ütemezés.</div>
-      ${groups || `<div class="empty">Nincs fizetendő vagy várható számla.</div>`}${paidBlock}</div>`;
+      <div class="s">A Rezsikövető ki nem fizetett számlái: a lejártak és a következő ${HORIZON_DAYS} napban esedékesek. Ami itt szerepel, ahhoz nem kell saját ütemezés.</div>
+      ${groups || `<div class="empty">Nincs lejárt vagy ${HORIZON_DAYS} napon belül esedékes számla.</div>`}</div>`;
   }
 
   _rezsiConfirm(it) {
@@ -1979,6 +1988,10 @@ class HuPenzugyekPanel extends HTMLElement {
         if (item) this._rezsiConfirm(item);
         break;
       }
+      case "sch-all":
+        this._schedAll = !this._schedAll;
+        this._render();
+        break;
       case "sch-open":
         this._run(() => this._openSched(id));
         break;

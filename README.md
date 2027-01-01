@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.8.1 (kísérleti változat)
+Verzió: 0.8.2 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -51,20 +51,22 @@ számlák onnan jönnek: azok az adatok az elsődlegesek, és amit a Rezsikövet
 saját ütemezés. Rezsikövető nélkül ezeket ütemezett tételként kell felvenni.
 
 Az **Ütemezett** fül tetején a „Rezsikövető – fizetendők” kártya három csoportban mutatja őket:
-**Rezsi**, **Előfizetések** és **Egyéb** (hitel, üzemanyag). Egy sor lehet:
+**Rezsi**, **Előfizetések** és **Egyéb** (hitel, üzemanyag). Csak a ki nem fizetett tételek látszanak:
+a lejártak mind, a többi a következő 30 napból. Egy sor lehet:
 
 - **fizetendő számla**: megérkezett, még nincs kifizetve; a **Megerősítés** előre kitöltött bizonylatot nyit
   (partner, összeg), és kérésre a Rezsikövetőben is fizetettnek jelöli a számlát;
-- **várható**: a számla még nem érkezett meg, csak tájékoztatás;
-- **kifizetve, könyvelésre vár**: a Rezsikövető szerint már kifizetett (pl. Díjnet, csoportos beszedés), de itt
-  még nincs bizonylata; a **Könyvelés** a kifizetés napjával nyitja meg.
+- **várható**: a számla még nem érkezett meg, csak tájékoztatás.
+
+A saját ütemezések listája ugyanígy alapból a lejárt és a következő 30 napban esedékes tételeket mutatja;
+a teljes lista (a lezártakkal) a lista alján kérhető.
 
 Több háztartásnál a **Törzsadatok** fül „Rezsikövető” kártyáján választható ki, melyik háztartás számít;
 „Mind” esetén az összes.
 
 A mentett bizonylat számlája, kategóriája és költséghelye megjegyződik az adott fiókhoz (előfizetésnél a
 tételhez), így legközelebb már ki van töltve. A lekönyvelt számla eltűnik a listából; ha a bizonylatot
-törlöd, újra megjelenik.
+törlöd, újra megjelenik. A Rezsikövetőben már kifizetett számlák itt nem jelennek meg.
 
 ## Számlák és bizonylatlista
 
@@ -152,7 +154,7 @@ Az integráció „Beállítás” gombja alatt:
 Minden adat a `config/hu_penzugyek.db` SQLite fájlban van, így a Home Assistant
 mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
-## Ismert korlátok (0.8.1)
+## Ismert korlátok (0.8.2)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.
