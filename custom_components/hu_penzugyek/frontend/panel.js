@@ -1093,7 +1093,7 @@ class HuPenzugyekPanel extends HTMLElement {
       .join("") + this._ratesCard() + `<div class="card"><h2>Importálás Financistóból</h2>
         <div class="s">Válaszd ki a Financisto biztonsági mentését (.backup). Átkerülnek a számlák, bizonylatok
           felosztással, partnerek, kategóriák, költséghelyek, helyek és az ütemezett tételek.</div>
-        <input type="file" data-import="1" accept=".backup,application/gzip,application/octet-stream" style="margin-top:8px"></div>`;
+        <input type="file" data-import="1" style="margin-top:8px"></div>`;
   }
 
   _ratesCard() {
@@ -1451,27 +1451,59 @@ class HuPenzugyekPanel extends HTMLElement {
     this._render();
   }
 
-  _startImport(file) {
-    const b = this._boot;
-    const hasData = b.accounts.length || b.categories.length || b.partners.length;
-    const run = async () => {
+  // A fájlt azonnal, a kiválasztás pillanatában beolvassuk: a telefonos alkalmazásban
+  // a kiválasztott fájl később (a megerősítés után) már nem mindig olvasható.
+  async _readImport(file) {
+    let data;
+    try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let bin = "";
       for (let i = 0; i < bytes.length; i += 0x8000) {
         bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
       }
-      const res = await this._api("import_financisto", {
-        data_b64: btoa(bin),
-        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        replace: true,
-      });
-      this._importResult = res;
+      data = btoa(bin);
+    } catch (err) {
+      this._showImportError(`A fájl nem olvasható: ${(err && err.message) || err}`);
+      return;
+    }
+    if (!data) {
+      this._showImportError("A kiválasztott fájl üres.");
+      return;
+    }
+    this._startImport(file.name || "mentés", data);
+  }
+
+  _showImportError(message) {
+    this._dlg = {
+      type: "simple",
+      title: "Az importálás nem sikerült",
+      text: `${message}\n\nA meglévő adatok változatlanok maradtak.`,
+      saveLabel: "Rendben",
+      v: {},
+      onSave: async () => {},
+    };
+    this._render();
+  }
+
+  _startImport(name, data) {
+    const b = this._boot;
+    const hasData = b.accounts.length || b.categories.length || b.partners.length;
+    const run = async () => {
+      try {
+        this._importResult = await this._api("import_financisto", {
+          data_b64: data,
+          tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          replace: true,
+        });
+      } catch (err) {
+        this._importError = (err && err.message) || String(err);
+      }
     };
     this._dlg = {
       type: "simple",
       title: "Financisto mentés importálása",
       text:
-        `Fájl: ${file.name}\n\n` +
+        `Fájl: ${name}\n\n` +
         (hasData
           ? "FIGYELEM: az importálás minden meglévő adatot töröl és lecserél a mentés tartalmára."
           : "Az adatbázis üres, a mentés teljes tartalma betöltődik."),
@@ -1551,7 +1583,7 @@ class HuPenzugyekPanel extends HTMLElement {
     if (!isChange) return;
     if (el.dataset.import) {
       const file = el.files && el.files[0];
-      if (file) this._startImport(file);
+      if (file) this._readImport(file);
       return;
     }
     if (el.dataset.flt) {
@@ -1727,7 +1759,11 @@ class HuPenzugyekPanel extends HTMLElement {
           await d.onSave(d.v);
           this._dlg = null;
           await this._load();
-          if (this._importResult) {
+          if (this._importError) {
+            const message = this._importError;
+            this._importError = null;
+            this._showImportError(message);
+          } else if (this._importResult) {
             const result = this._importResult;
             this._importResult = null;
             this._showImportResult(result);

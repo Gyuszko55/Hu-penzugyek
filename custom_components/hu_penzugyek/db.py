@@ -1849,7 +1849,9 @@ class Database:
         for table in ("budget_cost_centers", "budget_categories", "budgets", "lines", "transactions", "schedules",
                       "accounts", "partners", "cost_centers", "locations", "rates"):
             self._conn.execute(f"DELETE FROM {table}")
-        self._conn.execute("UPDATE categories SET parent_id = NULL")
+        # Egyetlen utasítással törlünk: az SQLite az utasítás végén ellenőrzi a szülő–gyerek
+        # hivatkozást, így nem kell előbb leválasztani az alkategóriákat (az azonos nevű,
+        # de más szülő alatti kategóriák miatt a leválasztás névütközést okozna).
         self._conn.execute("DELETE FROM categories")
 
         try:

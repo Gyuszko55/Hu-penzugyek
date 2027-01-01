@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.5.1 (kísérleti változat)
+Verzió: 0.5.2 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -90,6 +90,8 @@ Az árfolyamokat kézzel kell karbantartani, automatikus letöltés nincs.
 1. A Financistóban készíts biztonsági mentést (.backup fájl).
 2. A panelen: **Törzsadatok** fül alja → **Importálás Financistóból** → válaszd ki a fájlt.
 3. Az importálás minden meglévő adatot lecserél, ezért megerősítést kér, a végén összesítőt mutat.
+   Bármikor megismételhető: ha a Financistóban javítasz valamit, készíts új mentést és töltsd be újra.
+   Ha nem sikerül, a hiba oka ablakban jelenik meg, és a meglévő adatok változatlanok maradnak.
 
 Átkerül: számlák (pénznemmel és nyitó egyenleggel), bizonylatok a felosztásukkal, átvezetések,
 partnerek, kategóriák a teljes fával, projektek (költséghelyként), helyek, árfolyamok,
@@ -118,7 +120,7 @@ Az integráció „Beállítás” gombja alatt:
 Minden adat a `config/hu_penzugyek.db` SQLite fájlban van, így a Home Assistant
 mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
-## Ismert korlátok (0.5.1)
+## Ismert korlátok (0.5.2)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.
