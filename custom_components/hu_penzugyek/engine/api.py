@@ -1,0 +1,53 @@
+"""A kívülről hívható műveletek listája (olvasó és író)."""
+
+from __future__ import annotations
+
+READ_METHODS = {
+    "bootstrap",
+    "summary",
+    "tx_list",
+    "tx_get",
+    "tx_export",
+    "account_history",
+    "backup_list",
+    "backup_download",
+    "health",
+    "partner_defaults",
+    "schedule_list",
+    "forecast",
+    "report",
+    "report_monthly",
+    "rate_list",
+    "statement",
+    "entries",
+    "budget_list",
+    "ext_state",
+}
+WRITE_METHODS = {
+    "account_save",
+    "account_delete",
+    "master_save",
+    "master_delete",
+    "tx_save",
+    "tx_delete",
+    "quick_add",
+    "schedule_save",
+    "schedule_delete",
+    "schedule_confirm",
+    "schedule_skip",
+    "ext_cover",
+    "schedule_ext_force",
+    "backup_create",
+    "backup_delete",
+    "backup_restore",
+    "import_financisto",
+    "rate_save",
+    "rate_delete",
+    "budget_save",
+    "budget_delete",
+    "schedule_postpone",
+    "schedule_close",
+    "ext_book",
+    "setting_save",
+}
+API_METHODS = READ_METHODS | WRITE_METHODS

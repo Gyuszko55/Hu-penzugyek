@@ -16,7 +16,7 @@ Alapelvek:
 | Csomag | Tartalom | Állapot |
 | --- | --- | --- |
 | 0.16.0 | Pénzügyi alapmotor és adatbiztonság: `Decimal`-alapú pénzkezelés, Home Assistant-időzóna, mentés és visszaállítás, épségellenőrzés, tesztek a tárolóban | kész |
-| 0.17.0 | Az adatréteg (`db.py`) szétbontása: lekérdezések, üzleti szabályok, kimutatások külön modulokban – változatlan működéssel | következik |
+| 0.17.0 | Az adatréteg szétbontása területenkénti modulokra (`engine/`: számlák, bizonylatok, ütemezések, kimutatások, keretek, árfolyamok, importálás…) – változatlan működéssel | kész |
 | 0.18.0 | Változásnapló (ki, mikor, mit módosított vagy törölt), törölt bizonylat visszahozása; Home Assistant-események | tervezett |
 | 0.19.0 | Költségvetés: áthozott maradvány, megtakarítási célok; cash-flow előrejelzés számlánként | tervezett |
 | 0.20.0 | Banki CSV-importálás előnézettel, duplikációszűréssel, szabályokkal | tervezett |

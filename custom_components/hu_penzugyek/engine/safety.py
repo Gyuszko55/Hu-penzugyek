@@ -1,0 +1,78 @@
+"""Mentés, visszaállítás és az adatbázis épségének ellenőrzése."""
+
+from __future__ import annotations
+
+import base64
+import sqlite3
+from typing import Any
+
+from .. import backup as _backup
+from ..core.exceptions import ValidationError
+from .schema import SCHEMA_VERSION
+
+
+class Safety:
+    """Mentés, visszaállítás és az adatbázis épségének ellenőrzése."""
+
+    # ------------------------------------------------- mentés, visszaállítás, ellenőrzés
+
+    def _backup_list(self) -> dict[str, Any]:
+        return {"folder": _backup.BACKUP_DIR, "items": _backup.list_backups(self._path)}
+
+    def _backup_create(self, reason: str = "kezi") -> dict[str, Any]:
+        if reason not in ("kezi", "napi"):
+            raise ValidationError("Ismeretlen mentési ok.")
+        if reason == "napi":
+            today = self._today().strftime("%Y%m%d")
+            for item in _backup.list_backups(self._path):
+                if item["reason"] == "napi" and item["name"].split("_")[2] == today:
+                    return item  # ma már készült napi mentés
+        return _backup.create_backup(self._conn, self._path, reason, self._clock.now())
+
+    def _backup_delete(self, name: str) -> dict[str, Any]:
+        _backup.delete_backup(self._path, name)
+        return {"ok": True}
+
+    def _backup_download(self, name: str) -> dict[str, Any]:
+        return {"name": name, "data_b64": base64.b64encode(_backup.read_backup(self._path, name)).decode()}
+
+    def _backup_restore(self, name: str) -> dict[str, Any]:
+        """Visszaállítás mentésből. Előtte a mostani állapotról is mentés készül, így visszacsinálható."""
+        safety = _backup.create_backup(self._conn, self._path, "visszaallitas", self._clock.now())
+        _backup.restore_into(self._conn, self._path, name)
+        self._conn.row_factory = sqlite3.Row
+        self._migrate(self._conn)  # régebbi verzió mentése is visszaállítható
+        return {"ok": True, "safety": safety["name"], "health": self._health()}
+
+    def _health(self) -> dict[str, Any]:
+        """Az adatbázis épsége és a könyvelés belső egyezései."""
+        problems: list[str] = []
+        result = self._one("PRAGMA integrity_check")[0]
+        if result != "ok":
+            problems.append(f"Sérült adatbázisfájl: {result}")
+        broken = self._q("PRAGMA foreign_key_check")
+        if broken:
+            problems.append(f"{len(broken)} sor nem létező rekordra hivatkozik.")
+        checks = (
+            ("bizonylat tételsorainak összege eltér a végösszegtől",
+             """SELECT COUNT(*) FROM transactions t WHERE t.kind != 'transfer'
+                AND t.amount != (SELECT COALESCE(SUM(l.amount), 0) FROM lines l WHERE l.transaction_id = t.id)"""),
+            ("átvezetésnek nincs célszámlája",
+             "SELECT COUNT(*) FROM transactions WHERE kind = 'transfer' AND to_account_id IS NULL"),
+            ("átvezetés forrása és célja ugyanaz a számla",
+             "SELECT COUNT(*) FROM transactions WHERE kind = 'transfer' AND to_account_id = account_id"),
+            ("bizonylat összege nem pozitív",
+             "SELECT COUNT(*) FROM transactions WHERE amount <= 0"),
+            ("nem átvezetés bizonylatnak célszámlája van",
+             "SELECT COUNT(*) FROM transactions WHERE kind != 'transfer' AND to_account_id IS NOT NULL"),
+        )
+        for label, sql in checks:
+            count = self._one(sql)[0]
+            if count:
+                problems.append(f"{count} {label}.")
+        counts = {
+            name: self._one(f"SELECT COUNT(*) FROM {name}")[0]
+            for name in ("accounts", "transactions", "lines", "schedules", "budgets")
+        }
+        return {"ok": not problems, "problems": problems, "counts": counts,
+                "schema_version": SCHEMA_VERSION, "checked": self._clock.stamp()}

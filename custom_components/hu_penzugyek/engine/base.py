@@ -1,0 +1,112 @@
+"""Kapcsolat, sémafrissítés és a műveletek tranzakciós futtatása."""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from datetime import date
+from typing import Any
+
+from .. import backup as _backup
+from ..core.dates import Clock
+from ..core.exceptions import ValidationError
+from .api import API_METHODS
+from .schema import SCHEMA_VERSION, _MIGRATE_V1, _SCHEMA
+
+
+class Core:
+    """Kapcsolat, sémafrissítés és a műveletek tranzakciós futtatása."""
+
+    def __init__(self, path: str, currency: str = "HUF", now: Any = None) -> None:
+        self._path = path
+        self._currency = (currency or "HUF").upper()
+        # Az idő forrása: az integráció a Home Assistant időzónás óráját adja át.
+        self._clock = Clock(now)
+        self.startup_backup: dict[str, Any] | None = None
+        self._lock = threading.RLock()
+        self._conn: sqlite3.Connection | None = None
+
+    # ------------------------------------------------------------------ alap
+
+    def open(self) -> None:
+        conn = sqlite3.connect(self._path, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if 0 < version < SCHEMA_VERSION:
+            # Sémaváltás előtt mindig készül mentés: a frissítés nem veszélyeztetheti a meglévő adatokat.
+            self.startup_backup = _backup.create_backup(conn, self._path, "frissites", self._clock.now())
+        self._migrate(conn)
+        self._conn = conn
+
+    def _migrate(self, conn: sqlite3.Connection) -> None:
+        """A séma naprakésszé tétele – új és régi (akár mentésből visszaállított) adatbázison is."""
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            raise ValidationError(
+                "Az adatbázis újabb verzióval készült, mint a telepített integráció. Frissítsd az integrációt."
+            )
+        if version == 1:
+            # 0.1.0-s adatbázis: pénznem, kategória-hierarchia, helyek.
+            conn.execute("PRAGMA foreign_keys = OFF")
+            conn.executescript(_MIGRATE_V1)
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.executescript(_SCHEMA)
+        # Későbbi verziókban bevezetett oszlopok pótlása régebbi adatbázison.
+        for table, column, ddl in (
+            ("accounts", "credit_limit", "INTEGER NOT NULL DEFAULT 0"),
+            ("accounts", "info", "TEXT NOT NULL DEFAULT ''"),
+            ("transactions", "time", "TEXT NOT NULL DEFAULT ''"),
+            ("transactions", "status", "TEXT NOT NULL DEFAULT 'UR'"),
+            ("transactions", "orig_currency", "TEXT NOT NULL DEFAULT ''"),
+            ("transactions", "orig_amount", "INTEGER"),
+            # A Rezsikövető kezeli ugyanezt (ext_covered); a felhasználó mégis itt számolja (ext_force).
+            ("schedules", "ext_covered", "INTEGER NOT NULL DEFAULT 0"),
+            ("schedules", "ext_force", "INTEGER NOT NULL DEFAULT 0"),
+            ("schedules", "ext_name", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        conn.execute("UPDATE accounts SET currency = ? WHERE currency = ''", (self._currency,))
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
+
+    def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        """Egy API-metódus futtatása tranzakcióban."""
+        if method not in API_METHODS:
+            raise ValidationError(f"Ismeretlen művelet: {method}")
+        with self._lock:
+            if self._conn is None:
+                raise ValidationError("Az adatbázis nincs megnyitva.")
+            try:
+                result = getattr(self, f"_{method}")(**(params or {}))
+                self._conn.commit()
+                return result
+            except sqlite3.IntegrityError as err:
+                self._conn.rollback()
+                if "UNIQUE" in str(err):
+                    raise ValidationError("Ilyen néven már létezik tétel.") from err
+                raise ValidationError(
+                    "A hivatkozott számla, partner, kategória vagy költséghely nem létezik."
+                ) from err
+            except TypeError as err:
+                self._conn.rollback()
+                raise ValidationError(f"Hibás paraméterek: {err}") from err
+            except Exception:
+                self._conn.rollback()
+                raise
+
+    def _q(self, sql: str, args: tuple | list = ()) -> list[sqlite3.Row]:
+        return self._conn.execute(sql, args).fetchall()
+
+    def _one(self, sql: str, args: tuple | list = ()) -> sqlite3.Row | None:
+        return self._conn.execute(sql, args).fetchone()
+
+    def _today(self) -> date:
+        return self._clock.today()
