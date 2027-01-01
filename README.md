@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.6.0 (kísérleti változat)
+Verzió: 0.7.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -43,6 +43,25 @@ Verzió: 0.6.0 (kísérleti változat)
 5. **Kimutatások** fül, **Csoportosítás** nézet: időszak, típus, csoportosítás (főkategória, kategória, költséghely, partner,
    hely, számla, hónap), második szintű bontás, számlaszűrő, pénznemválasztó,
    összehasonlítás az előző időszakkal, havi bontás táblázatban.
+
+## Együttműködés a Rezsikövetővel
+
+Ha a [Rezsikövető](https://github.com/Gyuszko55/rezsikoveto) (`hu_rezsi`) integráció is fut, a fizetendő
+számlák onnan jönnek: azok az adatok az elsődlegesek, és amit a Rezsikövető ismer, ahhoz itt nem kell
+saját ütemezés. Rezsikövető nélkül ezeket ütemezett tételként kell felvenni.
+
+Az **Ütemezett** fül tetején a „Rezsikövető – fizetendők” kártya három csoportban mutatja őket:
+**Rezsi**, **Előfizetések** és **Egyéb** (hitel, üzemanyag). Egy sor lehet:
+
+- **fizetendő számla**: megérkezett, még nincs kifizetve; a **Megerősítés** előre kitöltött bizonylatot nyit
+  (partner, összeg), és kérésre a Rezsikövetőben is fizetettnek jelöli a számlát;
+- **várható**: a számla még nem érkezett meg, csak tájékoztatás;
+- **kifizetve, könyvelésre vár**: a Rezsikövető szerint már kifizetett (pl. Díjnet, csoportos beszedés), de itt
+  még nincs bizonylata; a **Könyvelés** a kifizetés napjával nyitja meg.
+
+A mentett bizonylat számlája, kategóriája és költséghelye megjegyződik az adott fiókhoz (előfizetésnél a
+tételhez), így legközelebb már ki van töltve. A lekönyvelt számla eltűnik a listából; ha a bizonylatot
+törlöd, újra megjelenik.
 
 ## Számlák és bizonylatlista
 
@@ -127,7 +146,7 @@ Az integráció „Beállítás” gombja alatt:
 Minden adat a `config/hu_penzugyek.db` SQLite fájlban van, így a Home Assistant
 mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
-## Ismert korlátok (0.6.0)
+## Ismert korlátok (0.7.0)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

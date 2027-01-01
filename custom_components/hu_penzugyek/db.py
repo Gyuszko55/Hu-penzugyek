@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 KINDS = ("expense", "income", "transfer")
 FREQS = ("once", "daily", "weekly", "monthly", "yearly")
@@ -42,6 +42,7 @@ READ_METHODS = {
     "statement",
     "entries",
     "budget_list",
+    "ext_state",
 }
 WRITE_METHODS = {
     "account_save",
@@ -61,6 +62,7 @@ WRITE_METHODS = {
     "budget_delete",
     "schedule_postpone",
     "schedule_close",
+    "ext_book",
 }
 API_METHODS = READ_METHODS | WRITE_METHODS
 
@@ -153,6 +155,16 @@ CREATE TABLE IF NOT EXISTS budget_categories (
     budget_id INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
     category_id INTEGER NOT NULL REFERENCES categories(id),
     PRIMARY KEY (budget_id, category_id)
+);
+CREATE TABLE IF NOT EXISTS ext_booked (
+    key TEXT PRIMARY KEY,
+    tx_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ext_links (
+    key TEXT PRIMARY KEY,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    cost_center_id INTEGER REFERENCES cost_centers(id) ON DELETE SET NULL
 );
 CREATE TABLE IF NOT EXISTS schedule_occ (
     schedule_id INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
@@ -1843,6 +1855,54 @@ class Database:
             "summary": self._summary(),
         }
 
+    # ------------------------------------------- külső fizetendők (Rezsikövető)
+
+    def _ext_state(self) -> dict[str, Any]:
+        """Mely külső (Rezsikövető-) számlák vannak már lekönyvelve, és fiókonként a megjegyzett besorolás."""
+        return {
+            "booked": {r["key"]: r["tx_id"] for r in self._q("SELECT key, tx_id FROM ext_booked")},
+            "links": {
+                r["key"]: {
+                    "account_id": r["account_id"],
+                    "category_id": r["category_id"],
+                    "cost_center_id": r["cost_center_id"],
+                }
+                for r in self._q("SELECT * FROM ext_links")
+            },
+        }
+
+    def _ext_book(self, key: str, tx_id: int, link_key: str | None = None) -> dict[str, Any]:
+        """Egy külső számla összekötése a belőle készült bizonylattal.
+
+        A fiókhoz (link_key) megjegyezzük a bizonylat számláját, kategóriáját és költséghelyét,
+        hogy a következő alkalommal már előre ki legyen töltve.
+        """
+        key = (key or "").strip()
+        if not key:
+            raise ValidationError("Hiányzik a külső számla azonosítója.")
+        row = self._one("SELECT account_id FROM transactions WHERE id=?", (int(tx_id),))
+        if not row:
+            raise ValidationError("A bizonylat nem található.")
+        self._conn.execute(
+            "INSERT OR REPLACE INTO ext_booked (key, tx_id) VALUES (?,?)", (key, int(tx_id))
+        )
+        if link_key:
+            line = self._one(
+                "SELECT category_id, cost_center_id FROM lines WHERE transaction_id=? ORDER BY id LIMIT 1",
+                (int(tx_id),),
+            )
+            self._conn.execute(
+                "INSERT OR REPLACE INTO ext_links (key, account_id, category_id, cost_center_id)"
+                " VALUES (?,?,?,?)",
+                (
+                    link_key,
+                    row["account_id"],
+                    line["category_id"] if line else None,
+                    line["cost_center_id"] if line else None,
+                ),
+            )
+        return {"ok": True}
+
     # ------------------------------------------------------------- árfolyamok
 
     def _rate_list(self) -> list[dict[str, Any]]:
@@ -1970,7 +2030,7 @@ class Database:
                 "Az adatbázis nem üres. Az importálás minden meglévő adatot lecserél – "
                 "ezt külön meg kell erősíteni."
             )
-        for table in ("schedule_occ", "budget_cost_centers", "budget_categories", "budgets", "lines", "transactions", "schedules",
+        for table in ("ext_booked", "ext_links", "schedule_occ", "budget_cost_centers", "budget_categories", "budgets", "lines", "transactions", "schedules",
                       "accounts", "partners", "cost_centers", "locations", "rates"):
             self._conn.execute(f"DELETE FROM {table}")
         # Egyetlen utasítással törlünk: az SQLite az utasítás végén ellenőrzi a szülő–gyerek
