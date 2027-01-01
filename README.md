@@ -1,9 +1,9 @@
 # Pénzügyek – Home Assistant integráció
 
-Háztartási pénzügyi nyilvántartás a Home Assistantban: több fiók, felosztható számlák,
-megerősítéses ütemezés, kimutatások partner, költséghely és árucsoport szerint.
+Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
+megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.3.0 (kísérleti változat)
+Verzió: 0.4.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -21,18 +21,33 @@ Verzió: 0.3.0 (kísérleti változat)
 
 ## Első lépések
 
-1. **Törzsadatok** fül: vedd fel a fiókokat (nyitó egyenleggel és pénznemmel), az árucsoportokat
-   (főcsoport alá rendezhetők), a költséghelyeket és a helyeket – vagy importáld a Financistóból.
-   A partnereket nem kell előre felvenni, számlarögzítéskor új név is beírható.
-2. **+ Új számla**: add meg a fiókot, a partnert és a végösszeget, majd oszd fel tételekre.
-   Minden tételnek saját árucsoportja és költséghelye lehet. Mentés csak akkor lehetséges,
+1. **Törzsadatok** fül: vedd fel a számlákat (nyitó egyenleggel és pénznemmel), a kategóriákat
+   (főkategória alá rendezhetők), a költséghelyeket és a helyeket – vagy importáld a Financistóból.
+   A partnereket nem kell előre felvenni, bizonylat rögzítésekor új név is beírható.
+2. **+ Új bizonylat**: add meg a számlát, a partnert és a végösszeget, majd oszd fel tételekre.
+   Minden tételnek saját kategóriája és költséghelye lehet. Mentés csak akkor lehetséges,
    ha a tételek összege megegyezik a végösszeggel.
 3. **Ütemezett** fül: az ismétlődő tételek itt élnek. Az ütemezett tétel **nem számít bele
    az egyenlegbe és a kimutatásokba**, amíg a „Kifizetve” gombbal meg nem erősíted.
-   Megerősítéskor a nap, az összeg és a fiók módosítható.
-4. **Kimutatások** fül: időszak, típus, csoportosítás (főcsoport, árucsoport, költséghely, partner,
-   hely, fiók, hónap), második szintű bontás, fiókszűrő, pénznemválasztó,
+   Megerősítéskor a nap, az összeg és a számla módosítható.
+4. **Kimutatások** fül, **Jelentés** nézet: cash flow tábla (darabszám, napi és bizonylatonkénti
+   átlag, összesen, pénzforgalom), alatta a bevételek és kiadások lenyitható kategóriafán, az előző
+   időszakhoz mért változással. Az összegre koppintva megjelennek a mögötte lévő bizonylatok.
+5. **Kimutatások** fül, **Csoportosítás** nézet: időszak, típus, csoportosítás (főkategória, kategória, költséghely, partner,
+   hely, számla, hónap), második szintű bontás, számlaszűrő, pénznemválasztó,
    összehasonlítás az előző időszakkal, havi bontás táblázatban.
+
+## Költségvetés
+
+Az **Áttekintés** fülön kategóriánként (több kategóriára is) adható meg havi keret; az alkategóriák
+beleszámítanak. A sáv az eddigi költést mutatja, alatta az állapot:
+
+- **A tervezett szerint**: a hó végére várható költés belefér a keretbe.
+- **Túlköltés várható**: a várható költés meghaladja a keretet.
+- **Túllépve**: már most több a költés, mint a keret.
+
+A várható költés = eddigi költés + a hónapban még esedékes ütemezett tételek + az eseti
+(nem ütemezésből származó) költés napi üteme a hátralévő napokra.
 
 ## Diagramok
 
@@ -44,7 +59,7 @@ Az oszlopra koppintva a diagram alatt megjelenik a pontos érték.
 
 ## Több pénznem és árfolyamok
 
-Minden fióknak saját pénzneme van. A **Törzsadatok** fül **Árfolyamok** kártyáján adható meg,
+Minden számlának saját pénzneme van. A **Törzsadatok** fül **Árfolyamok** kártyáján adható meg,
 hogy 1 egység deviza hány egységet ér a fő pénznemben, és melyik naptól érvényes.
 Ha minden használt devizához van árfolyam, a kimutatások és a diagramok alapból
 a fő pénznemre váltva, összevonva készülnek (a tétel napján érvényes árfolyamon),
@@ -57,18 +72,19 @@ Az árfolyamokat kézzel kell karbantartani, automatikus letöltés nincs.
 2. A panelen: **Törzsadatok** fül alja → **Importálás Financistóból** → válaszd ki a fájlt.
 3. Az importálás minden meglévő adatot lecserél, ezért megerősítést kér, a végén összesítőt mutat.
 
-Átkerül: fiókok (pénznemmel és nyitó egyenleggel), számlák a felosztásukkal, átvezetések,
-partnerek, árucsoportok a teljes fával, projektek (költséghelyként), helyek, árfolyamok,
-ütemezett tételek.
+Átkerül: számlák (pénznemmel és nyitó egyenleggel), bizonylatok a felosztásukkal, átvezetések,
+partnerek, kategóriák a teljes fával, projektek (költséghelyként), helyek, árfolyamok,
+költségkeretek, ütemezett tételek.
 Az ütemezett tételek a következő, még le nem könyvelt esedékességgel jönnek át, és innentől
 csak megerősítés után számítanak bele az egyenlegbe.
-Nem kerül át: a Financisto sablonjai és költségkeretei.
+Nem kerül át: a Financisto sablonjai.
 
 ## Szenzorok
 
-- fiókonként egy egyenleg-szenzor
+- számlánként egy egyenleg-szenzor
 - Összes egyenleg (fő pénznem), Összes egyenleg átszámítva, Havi kiadás, Havi bevétel
 - Esedékes tételek (darabszám, a tételek listája attribútumban)
+- Túllépett keretek (darabszám, a keretek állapota attribútumban)
 
 ## Beállítások
 
@@ -83,8 +99,9 @@ Az integráció „Beállítás” gombja alatt:
 Minden adat a `config/hu_penzugyek.db` SQLite fájlban van, így a Home Assistant
 mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
-## Ismert korlátok (0.3.0)
+## Ismert korlátok (0.4.0)
 
 - Az árfolyamok kézi karbantartásúak.
-- Nincs export, költségkeret és sablon.
+- A költségkeret csak havi lehet.
+- Nincs export és sablon.
 - A rögzítéshez kapcsolat kell a Home Assistanttal (nincs offline mód).

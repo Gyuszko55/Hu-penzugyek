@@ -19,19 +19,19 @@ const ACC_TYPE = {
   other: "Egyéb",
 };
 const GROUP = {
-  category_top: "Főcsoport",
-  category: "Árucsoport",
+  category_top: "Főkategória",
+  category: "Kategória",
   cost_center: "Költséghely",
   partner: "Partner",
   location: "Hely",
-  account: "Fiók",
+  account: "Számla",
   month: "Hónap",
 };
 const MASTER = {
-  accounts: "Fiókok",
+  accounts: "Számlák",
   partners: "Partnerek",
   cost_centers: "Költséghelyek",
-  categories: "Árucsoportok",
+  categories: "Kategóriák",
   locations: "Helyek",
 };
 const PERIOD = {
@@ -44,7 +44,7 @@ const PERIOD = {
 };
 const VIEWS = {
   overview: "Áttekintés",
-  tx: "Számlák",
+  tx: "Bizonylatok",
   sched: "Ütemezett",
   reports: "Kimutatások",
   master: "Törzsadatok",
@@ -150,6 +150,18 @@ const STYLE = `
   .chart text { fill:var(--secondary-text-color); font-size:10px; }
   .chart .grid { stroke:var(--divider-color); stroke-width:1; }
   .chart rect.cbar { cursor:pointer; }
+  .bbar { height:8px; border-radius:4px; background:var(--divider-color); margin:5px 0 3px; overflow:hidden; }
+  .bbar i { display:block; height:100%; border-radius:4px; }
+  .ok-bg { background:var(--success-color, #43a047); }
+  .warn-bg { background:var(--warning-color, #ffa600); }
+  .over-bg { background:var(--error-color, #db4437); }
+  .checks { max-height:240px; overflow:auto; border:1px solid var(--divider-color); border-radius:8px; padding:8px; display:grid; gap:8px; }
+  .link { cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; }
+  .trow { display:flex; gap:8px; align-items:center; padding:7px 0; border-top:1px solid var(--divider-color); }
+  .trow .name { cursor:pointer; }
+  .pct { flex:0 0 50px; text-align:right; font-size:12.5px; white-space:nowrap; }
+  .sect { display:flex; gap:8px; align-items:center; font-weight:600; padding:8px; margin-top:10px; border-radius:6px;
+    background:var(--secondary-background-color, rgba(127,127,127,.12)); }
   .legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12.5px; margin-top:6px; }
   .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; }
   .tip { min-height:18px; margin-top:4px; }
@@ -166,9 +178,11 @@ class HuPenzugyekPanel extends HTMLElement {
     this._boot = null;
     this._data = {};
     this._dlg = null;
+    this._expanded = new Set();
     const [from] = periodRange("this_month");
     this._txFilter = { date_from: from, date_to: "", account_id: "", search: "" };
     this._rep = {
+      mode: "statement",
       period: "this_month",
       date_from: from,
       date_to: today(),
@@ -256,7 +270,14 @@ class HuPenzugyekPanel extends HTMLElement {
         account_ids: r.account_id ? [Number(r.account_id)] : [],
         currency: this._repCurrency(r.currency),
       };
-      if (r.monthly && r.group_by !== "month") {
+      if (r.mode === "statement") {
+        d.statement = await this._api("statement", {
+          date_from: from,
+          date_to: to,
+          account_ids: params.account_ids,
+          currency: params.currency,
+        });
+      } else if (r.monthly && r.group_by !== "month") {
         d.monthly = await this._api("report_monthly", params);
       } else {
         d.report = await this._api("report", { ...params, then_by: r.then_by || null });
@@ -396,7 +417,7 @@ class HuPenzugyekPanel extends HTMLElement {
       <div class="top">
         <button class="icon" data-act="menu" title="Menü">☰</button>
         <h1>Pénzügyek</h1>
-        <button class="btn" data-act="tx-new">+ Új számla</button>
+        <button class="btn" data-act="tx-new">+ Új bizonylat</button>
       </div>
       <nav>${tabs}</nav>
       <main>${body}</main>
@@ -426,7 +447,10 @@ class HuPenzugyekPanel extends HTMLElement {
 
   _dueBadge(date) {
     const t = this._boot.summary.today;
-    if (date < t) return `<span class="badge late">lejárt</span>`;
+    if (date < t) {
+      const days = Math.round((Date.parse(t) - Date.parse(date)) / 864e5);
+      return `<span class="badge late">${days} napja lejárt</span>`;
+    }
     if (date === t) return `<span class="badge due">ma esedékes</span>`;
     return "";
   }
@@ -460,16 +484,72 @@ class HuPenzugyekPanel extends HTMLElement {
               `<div class="row sum"><div class="grow">Összesen (${esc(cur)})</div><div class="amt">${this._money(v, cur)}</div></div>`
           )
           .join("")
-      : `<div class="empty">Még nincs fiók. Vegyél fel egyet a Törzsadatok fülön.</div>`;
+      : `<div class="empty">Még nincs számla. Vegyél fel egyet a Törzsadatok fülön.</div>`;
     const recent = (this._data.recent || []).map((tx) => this._txRow(tx)).join("");
     return `${due}
-      <div class="card"><h2>Fiókok</h2>${accounts}${this._totalAll(s)}</div>
+      ${this._budgetCard()}
+      <div class="card"><h2>Számlák</h2>${accounts}${this._totalAll(s)}</div>
       ${this._trendCard()}
       <div class="card"><h2>Ez a hónap (${esc(s.currency)})</h2>
         <div class="row"><div class="grow">Kiadás</div><div class="amt neg">${this._money(s.month_expense)}</div></div>
         <div class="row"><div class="grow">Bevétel</div><div class="amt pos">${this._money(s.month_income)}</div></div>
       </div>
-      <div class="card"><h2>Legutóbbi számlák</h2>${recent || `<div class="empty">Még nincs rögzített számla.</div>`}</div>`;
+      <div class="card"><h2>Legutóbbi bizonylatok</h2>${recent || `<div class="empty">Még nincs rögzített bizonylat.</div>`}</div>`;
+  }
+
+  _budgetCard() {
+    const s = this._boot.summary;
+    const M = (v) => this._money(v, s.currency);
+    const rows = s.budgets
+      .map((b) => {
+        const pct = Math.max(0, Math.min(100, Math.round((b.spent / b.amount) * 100)));
+        const note =
+          b.status === "over"
+            ? `Túllépve: ${M(b.spent - b.amount)}`
+            : b.status === "warn"
+              ? `Túlköltés várható – hó végére kb. ${M(b.projected)}`
+              : `A tervezett szerint – még elkölthető ${M(b.remaining)}`;
+        return `<div class="row click" data-act="b-edit" data-id="${b.id}"><div class="grow">
+          <div style="display:flex;gap:10px"><div class="grow t">${esc(b.name)}</div>
+            <div class="amt"><b>${M(b.spent)}</b> / ${M(b.amount)}</div></div>
+          <div class="bbar"><i class="${b.status}-bg" style="width:${pct}%"></i></div>
+          <div class="s">${note}</div></div></div>`;
+      })
+      .join("");
+    return `<div class="card"><h2><span class="grow">Költségvetés – ez a hónap</span>
+      <button class="btn" data-act="b-new">+ Új keret</button></h2>
+      ${rows || `<div class="empty">Még nincs költségkeret. Kategóriánként adhatsz meg havi keretet.</div>`}</div>`;
+  }
+
+  _openBudget(budget) {
+    const b = budget || {};
+    this._dlg = {
+      type: "simple",
+      title: b.id ? "Költségkeret szerkesztése" : "Új költségkeret",
+      v: { name: b.name || "", amount: b.amount ? String(b.amount) : "", category_ids: [...(b.category_ids || [])] },
+      fields: [
+        { key: "name", label: "Megnevezés", type: "text" },
+        { key: "amount", label: `Havi keret (${this._currency})`, type: "money" },
+        {
+          key: "category_ids",
+          label: "Kategóriák (az alkategóriák is beleszámítanak)",
+          type: "checks",
+          items: this._boot.categories.filter((c) => !c.archived || (b.category_ids || []).includes(c.id)),
+        },
+      ],
+      onSave: async (v) => {
+        await this._api("budget_save", {
+          budget: { id: b.id || null, name: v.name, amount: num(v.amount), category_ids: v.category_ids },
+        });
+      },
+      onDelete: b.id
+        ? async () => {
+            await this._api("budget_delete", { id: b.id });
+          }
+        : null,
+      deleteText: "A költségkeret törlődik, a bizonylatok megmaradnak.",
+    };
+    this._render();
   }
 
   _totalAll(s) {
@@ -524,10 +604,10 @@ class HuPenzugyekPanel extends HTMLElement {
     return `<div class="card"><div class="filters">
         <label>Dátumtól<input type="date" data-flt="date_from" value="${esc(f.date_from)}"></label>
         <label>Dátumig<input type="date" data-flt="date_to" value="${esc(f.date_to)}"></label>
-        <label>Fiók<select data-flt="account_id">${this._options(this._boot.accounts, f.account_id, "Mind")}</select></label>
+        <label>Számla<select data-flt="account_id">${this._options(this._boot.accounts, f.account_id, "Mind")}</select></label>
         <label>Keresés<input type="search" data-flt="search" value="${esc(f.search)}" placeholder="partner, megjegyzés"></label>
       </div></div>
-      <div class="card"><h2><span class="grow">Számlák (${list.length})</span>
+      <div class="card"><h2><span class="grow">Bizonylatok (${list.length})</span>
         <span class="s">Kiadás ${sums("expense")} · Bevétel ${sums("income")}</span></h2>
         ${list.map((tx) => this._txRow(tx)).join("") || `<div class="empty">Nincs találat.</div>`}</div>`;
   }
@@ -571,7 +651,7 @@ class HuPenzugyekPanel extends HTMLElement {
       forecast = `<div class="card"><h2>Előrejelzés ${esc(fc.until)}-ig</h2>
         <div class="s">Tervezett kiadás ${this._money(fc.planned_expense, fc.currency)} · tervezett bevétel ${this._money(fc.planned_income, fc.currency)}.
           A tervezett tételek csak itt látszanak, az egyenlegben nem.</div>
-        <div class="scroll"><table><tr><th>Fiók</th><th>Jelenlegi</th><th>Várható</th></tr>${accounts}</table></div>
+        <div class="scroll"><table><tr><th>Számla</th><th>Jelenlegi</th><th>Várható</th></tr>${accounts}</table></div>
         ${items || `<div class="empty">Nincs tervezett tétel ebben az időszakban.</div>`}</div>`;
     }
     return `<div class="card"><h2><span class="grow">Ütemezett tételek</span>
@@ -600,18 +680,117 @@ class HuPenzugyekPanel extends HTMLElement {
             )
             .join("")}</select></label>`
         : "";
+    const statement = r.mode === "statement";
+    const groupControls = statement
+      ? ""
+      : `<label>Típus<select data-rep="kind">${this._mapOptions({ expense: "Kiadás", income: "Bevétel" }, r.kind)}</select></label>
+        <label>Csoportosítás<select data-rep="group_by">${this._mapOptions(GROUP, r.group_by)}</select></label>
+        <label>Azon belül<select data-rep="then_by" ${r.monthly ? "disabled" : ""}>${this._mapOptions(thenBy, r.then_by)}</select></label>`;
     const controls = `<div class="card"><div class="filters">
+        <label>Nézet<select data-rep="mode">${this._mapOptions({ statement: "Jelentés", group: "Csoportosítás" }, r.mode)}</select></label>
         <label>Időszak<select data-rep="period">${this._mapOptions(PERIOD, r.period)}</select></label>
         ${custom}
-        <label>Típus<select data-rep="kind">${this._mapOptions({ expense: "Kiadás", income: "Bevétel" }, r.kind)}</select></label>
-        <label>Csoportosítás<select data-rep="group_by">${this._mapOptions(GROUP, r.group_by)}</select></label>
-        <label>Azon belül<select data-rep="then_by" ${r.monthly ? "disabled" : ""}>${this._mapOptions(thenBy, r.then_by)}</select></label>
-        <label>Fiók<select data-rep="account_id">${this._options(this._boot.accounts, r.account_id, "Mind")}</select></label>
+        ${groupControls}
+        <label>Számla<select data-rep="account_id">${this._options(this._boot.accounts, r.account_id, "Mind")}</select></label>
         ${curSel}
       </div>
-      <label class="check" style="margin-top:10px"><input type="checkbox" data-rep="monthly" ${r.monthly ? "checked" : ""}> Havi bontás táblázatban</label>
+      ${
+        statement
+          ? ""
+          : `<label class="check" style="margin-top:10px"><input type="checkbox" data-rep="monthly" ${r.monthly ? "checked" : ""}> Havi bontás táblázatban</label>`
+      }
       </div>`;
+    if (statement) return controls + this._statementView(this._data.statement);
     return controls + (this._data.monthly ? this._reportMonthly(this._data.monthly) : this._reportTable(this._data.report));
+  }
+
+  _repParams() {
+    const r = this._rep;
+    const [from, to] = r.period === "custom" ? [r.date_from, r.date_to] : periodRange(r.period);
+    return {
+      date_from: from,
+      date_to: to,
+      account_ids: r.account_id ? [Number(r.account_id)] : [],
+      currency: this._repCurrency(r.currency),
+    };
+  }
+
+  _pct(cur, prev, goodWhenDown) {
+    if (!prev) return `<span class="pct s">—</span>`;
+    const p = Math.round(((cur - prev) / Math.abs(prev)) * 100);
+    const good = goodWhenDown ? p <= 0 : p >= 0;
+    return `<span class="pct ${good ? "pos" : "neg"}">${p > 0 ? "+" : ""}${p}%</span>`;
+  }
+
+  _treeRows(nodes, kind, depth, parentId, M) {
+    return nodes
+      .map((n) => {
+        const key = `${kind}:${n.id}`;
+        const has = n.children.length > 0;
+        const open = has && this._expanded.has(key);
+        const general = depth > 0 && n.id === parentId;
+        const name = n.name === null ? NONE : general ? `Általános – ${n.name}` : n.name;
+        // Szülősorra a teljes ágat, levélre és „Általános” sorra csak a saját tételeit mutatjuk.
+        const group = has || n.id === null ? "category_tree" : "category";
+        const drill = `data-act="drill" data-kind="${kind}" data-g="${group}" data-k="${n.id === null ? "null" : n.id}" data-title="${esc(name)}"`;
+        const nameAttrs = has ? `data-act="tree-toggle" data-key="${key}"` : drill;
+        return `<div class="trow" style="padding-left:${depth * 16}px">
+            <div class="grow t name" ${nameAttrs}>${has ? (open ? "▾ " : "▸ ") : ""}${esc(name)}</div>
+            <div class="amt link" ${drill}>${M(n.total)}</div>${this._pct(n.total, n.prev, kind === "expense")}</div>
+          ${open ? this._treeRows(n.children, kind, depth + 1, n.id, M) : ""}`;
+      })
+      .join("");
+  }
+
+  _statementView(st) {
+    if (!st) return "";
+    const M = (v) => this._money(v, st.currency);
+    const avg = (total, n) => (n ? M(total / n) : "—");
+    const inc = st.income;
+    const exp = st.expense;
+    const cash = `<div class="card"><h2>Cash flow</h2>
+      <div class="s">${esc(st.date_from)} – ${esc(st.date_to)} · előző időszak: ${esc(st.prev_from)} – ${esc(st.prev_to)}</div>
+      ${this._fxNote(st)}
+      <div class="scroll"><table>
+        <tr><th></th><th>Bevételek</th><th>Kiadások</th></tr>
+        <tr><td>Darabszám</td><td>${inc.count}</td><td>${exp.count}</td></tr>
+        <tr><td>Átlag (nap)</td><td>${M(inc.total / st.days)}</td><td>${M(exp.total / st.days)}</td></tr>
+        <tr><td>Átlag (bizonylat)</td><td>${avg(inc.total, inc.count)}</td><td>${avg(exp.total, exp.count)}</td></tr>
+        <tr><td class="sum">Összesen</td><td class="sum pos">${M(inc.total)}</td><td class="sum neg">${M(exp.total)}</td></tr>
+      </table></div>
+      <div class="sect"><span class="grow">Pénzforgalom</span>
+        <span class="amt ${st.net < 0 ? "neg" : "pos"}">${M(st.net)}</span>${this._pct(st.net, st.prev_net, false)}</div>
+      <div class="s" style="margin-top:4px">Előző időszak pénzforgalma: ${M(st.prev_net)}</div></div>`;
+    const side = (title, data, kind) =>
+      `<div class="sect"><span class="grow">${title}</span><span class="amt">${M(data.total)}</span>${this._pct(data.total, data.prev, kind === "expense")}</div>
+       ${this._treeRows(data.tree, kind, 0, undefined, M) || `<div class="empty">Ebben az időszakban nincs adat.</div>`}`;
+    return `${cash}<div class="card"><h2>Bevétel és kiadás kategóriánként</h2>
+      <div class="s">A névre koppintva lenyílik az ág, az összegre koppintva megjelennek a mögötte lévő bizonylatok. A százalék az előző időszakhoz mért változás.</div>
+      ${side("Bevételek", inc, "income")}${side("Kiadások", exp, "expense")}</div>`;
+  }
+
+  async _openEntries(kind, filters, title) {
+    const data = await this._api("entries", { ...this._repParams(), kind, filters, limit: 300 });
+    this._dlg = { type: "entries", title: title || "Bizonylatok", data };
+    this._render();
+  }
+
+  _dialogEntries(d) {
+    const items = d.data.items;
+    const sign = d.data.kind === "expense" ? "−" : "+";
+    const rows = items
+      .map((e) => {
+        const parts = [e.date, e.account_name];
+        if (e.category_name) parts.push(e.category_name.split(" › ").pop());
+        if (e.cost_center_name) parts.push(e.cost_center_name);
+        return `<div class="row click" data-act="tx-edit" data-id="${e.tx_id}">
+          <div class="grow"><div class="t">${esc(e.partner_name || e.note || e.category_name || NONE)}</div>
+            <div class="s">${esc(parts.join(" · "))}${e.partner_name && e.note ? ` · „${esc(e.note)}”` : ""}</div></div>
+          <div class="amt ${d.data.kind === "expense" ? "neg" : "pos"}">${sign}${this._money(e.amount, e.currency)}</div></div>`;
+      })
+      .join("");
+    return `<div class="s">${items.length} tételsor${d.data.truncated ? " (csak az első 300 látszik)" : ""}. Egy sorra koppintva megnyílik a bizonylat.</div>
+      ${rows || `<div class="empty">Nincs tételsor.</div>`}`;
   }
 
   _groupName(row) {
@@ -619,11 +798,11 @@ class HuPenzugyekPanel extends HTMLElement {
   }
 
   _childName(row, child) {
-    // Főcsoporton belül az árucsoport útvonalából elhagyjuk az ismétlődő előtagot.
+    // Főkategórián belül a kategória útvonalából elhagyjuk az ismétlődő előtagot.
     const name = this._groupName(child);
     const parent = this._groupName(row);
     if (this._rep.group_by !== "category_top" || this._rep.then_by !== "category") return name;
-    if (name === parent) return "(közvetlenül a főcsoporton)";
+    if (name === parent) return "(közvetlenül a főkategórián)";
     return name.startsWith(`${parent} › `) ? name.slice(parent.length + 3) : name;
   }
 
@@ -661,12 +840,12 @@ class HuPenzugyekPanel extends HTMLElement {
         const children = row.children
           .map(
             (c) => `<div class="child"><div class="grow t">${esc(this._childName(row, c))}</div>
-              <div class="amt">${M(c.total)}</div></div>`
+              <div class="amt link" data-act="drill" data-g="${this._rep.group_by}" data-k="${row.id === null ? "null" : esc(row.id)}" data-g2="${this._rep.then_by}" data-k2="${c.id === null ? "null" : esc(c.id)}" data-title="${esc(this._childName(row, c))}">${M(c.total)}</div></div>`
           )
           .join("");
         return `<div class="row"><div class="grow">
             <div style="display:flex;gap:10px"><div class="grow t">${esc(this._groupName(row))}</div>
-              <div class="amt">${M(row.total)}</div></div>
+              <div class="amt link" data-act="drill" data-g="${this._rep.group_by}" data-k="${row.id === null ? "null" : esc(row.id)}" data-title="${esc(this._groupName(row))}">${M(row.total)}</div></div>
             <div class="s">${share}% · ${delta(row.total, row.prev)}</div>
             <div class="bar" style="width:${Math.round((Math.abs(row.total) / max) * 100)}%"></div>
             ${children}</div></div>`;
@@ -745,8 +924,8 @@ class HuPenzugyekPanel extends HTMLElement {
           ${rows || `<div class="empty">Még nincs felvéve.</div>`}</div>`;
       })
       .join("") + this._ratesCard() + `<div class="card"><h2>Importálás Financistóból</h2>
-        <div class="s">Válaszd ki a Financisto biztonsági mentését (.backup). Átkerülnek a fiókok, számlák
-          felosztással, partnerek, árucsoportok, költséghelyek, helyek és az ütemezett tételek.</div>
+        <div class="s">Válaszd ki a Financisto biztonsági mentését (.backup). Átkerülnek a számlák, bizonylatok
+          felosztással, partnerek, kategóriák, költséghelyek, helyek és az ütemezett tételek.</div>
         <input type="file" data-import="1" accept=".backup,application/gzip,application/octet-stream" style="margin-top:8px"></div>`;
   }
 
@@ -797,6 +976,10 @@ class HuPenzugyekPanel extends HTMLElement {
 
   _renderDialog() {
     const d = this._dlg;
+    if (d.type === "entries") {
+      return `<div class="overlay"><div class="dlg"><h2>${esc(d.title)}</h2>${this._dialogEntries(d)}
+        <div class="actions"><button class="btn primary" data-act="dlg-close">Bezár</button></div></div></div>`;
+    }
     const inner = d.type === "tx" ? this._dialogTx(d) : this._dialogSimple(d);
     const del = d.onDelete ? `<button class="btn left" data-act="dlg-del">Törlés</button>` : "";
     return `<div class="overlay"><div class="dlg"><h2>${esc(d.title)}</h2>${inner}
@@ -812,6 +995,15 @@ class HuPenzugyekPanel extends HTMLElement {
         const value = d.v[f.key];
         if (f.type === "checkbox") {
           return `<label class="check"><input type="checkbox" data-f="${f.key}" ${value ? "checked" : ""}> ${esc(f.label)}</label>`;
+        }
+        if (f.type === "checks") {
+          const chosen = new Set(value || []);
+          return `<div class="s">${esc(f.label)}</div><div class="checks">${f.items
+            .map(
+              (it) =>
+                `<label class="check" style="padding-left:${(it.depth || 0) * 14}px"><input type="checkbox" data-fc="${f.key}" value="${it.id}" ${chosen.has(it.id) ? "checked" : ""}> ${esc(it.name)}</label>`
+            )
+            .join("")}</div>`;
         }
         if (f.type === "select") {
           return `<label>${esc(f.label)}<select data-f="${f.key}">${f.options}</select></label>`;
@@ -840,7 +1032,7 @@ class HuPenzugyekPanel extends HTMLElement {
          </div>`
       : `<label>Dátum<input type="date" data-f="date" value="${esc(v.date)}"></label>`;
     const second = transfer
-      ? `<label>Célfiók<select data-f="to_account_id" data-rr="1">${this._options(b.accounts, v.to_account_id, "Válassz…")}</select></label>`
+      ? `<label>Célszámla<select data-f="to_account_id" data-rr="1">${this._options(b.accounts, v.to_account_id, "Válassz…")}</select></label>`
       : `<label>Partner<input type="text" data-f="partner_name" list="partners" value="${esc(v.partner_name)}" placeholder="új név is beírható">
            <datalist id="partners">${b.partners
              .filter((p) => !p.archived)
@@ -855,7 +1047,7 @@ class HuPenzugyekPanel extends HTMLElement {
                <div class="head"><span class="grow">${i + 1}. tétel</span>
                  ${d.lines.length > 1 ? `<button class="icon" data-act="line-del" data-i="${i}" title="Sor törlése">×</button>` : ""}</div>
                <div class="grid2">
-                 <label>Árucsoport<select data-lf="category_id" data-i="${i}">${this._options(b.categories, l.category_id, NONE)}</select></label>
+                 <label>Kategória<select data-lf="category_id" data-i="${i}">${this._options(b.categories, l.category_id, NONE)}</select></label>
                  <label>Költséghely<select data-lf="cost_center_id" data-i="${i}">${this._options(b.cost_centers, l.cost_center_id, NONE)}</select></label>
                </div>
                <div class="grid2">
@@ -879,7 +1071,7 @@ class HuPenzugyekPanel extends HTMLElement {
     return `<label>Típus<select data-f="kind" data-rr="1">${this._mapOptions(KIND, v.kind)}</select></label>
       ${dateFields}
       <div class="grid2">
-        <label>${transfer ? "Forrásfiók" : "Fiók"}<select data-f="account_id" data-rr="1">${this._options(b.accounts, v.account_id, "Válassz…")}</select></label>
+        <label>${transfer ? "Forrásszámla" : "Számla"}<select data-f="account_id" data-rr="1">${this._options(b.accounts, v.account_id, "Válassz…")}</select></label>
         ${second}
       </div>
       <label>Végösszeg (${esc(this._accCur(v.account_id))})<input type="text" inputmode="decimal" data-f="amount" value="${esc(v.amount)}"></label>
@@ -931,7 +1123,7 @@ class HuPenzugyekPanel extends HTMLElement {
     this._dlg = {
       type: "tx",
       mode,
-      title: sched ? (v.id ? "Ütemezés szerkesztése" : "Új ütemezés") : v.id ? "Számla szerkesztése" : "Új számla",
+      title: sched ? (v.id ? "Ütemezés szerkesztése" : "Új ütemezés") : v.id ? "Bizonylat szerkesztése" : "Új bizonylat",
       v,
       lines,
       touched: lines.length > 1 || Boolean(v.id),
@@ -942,8 +1134,8 @@ class HuPenzugyekPanel extends HTMLElement {
           }
         : null,
       deleteText: sched
-        ? "Az ütemezés törlődik. A már kifizetett számlák megmaradnak."
-        : "A számla véglegesen törlődik.",
+        ? "Az ütemezés törlődik. A már kifizetett bizonylatok megmaradnak."
+        : "A bizonylat véglegesen törlődik.",
     };
     this._render();
   }
@@ -988,7 +1180,7 @@ class HuPenzugyekPanel extends HTMLElement {
     this._dlg = {
       type: "simple",
       title: `Kifizetve: ${s.name}`,
-      text: "A megerősítéssel a tétel valódi számlaként bekerül a könyvelésbe.",
+      text: "A megerősítéssel a tétel valódi bizonylatként bekerül a könyvelésbe.",
       saveLabel: "Kifizetve",
       v: { date: today(), amount: String(s.amount), account_id: s.account_id },
       fields: [
@@ -996,7 +1188,7 @@ class HuPenzugyekPanel extends HTMLElement {
         { key: "amount", label: "Tényleges összeg", type: "money" },
         {
           key: "account_id",
-          label: "Fiók",
+          label: "Számla",
           type: "select",
           options: this._options(
             this._boot.accounts.filter((a) => a.currency === this._accCur(s.account_id)),
@@ -1031,9 +1223,9 @@ class HuPenzugyekPanel extends HTMLElement {
       const others = this._boot.categories.filter((c) => c.id !== it.id);
       fields.push({
         key: "parent_id",
-        label: "Főcsoport (ami alá tartozik)",
+        label: "Főkategória (ami alá tartozik)",
         type: "select",
-        options: this._options(others, it.parent_id, "Nincs – ez főcsoport"),
+        options: this._options(others, it.parent_id, "Nincs – ez főkategória"),
       });
     }
     if (it.id) fields.push({ key: "archived", label: "Archivált (új rögzítésnél nem választható)", type: "checkbox" });
@@ -1116,10 +1308,10 @@ class HuPenzugyekPanel extends HTMLElement {
 
   _showImportResult(r) {
     const lines = [
-      `Fiókok: ${r.accounts}`,
-      `Számlák: ${r.transactions} (${r.lines} tételsorral), ebből átvezetés: ${r.transfers}`,
+      `Számlák: ${r.accounts}`,
+      `Bizonylatok: ${r.transactions} (${r.lines} tételsorral), ebből átvezetés: ${r.transfers}`,
       `Nyitó egyenlegek: ${r.opening}`,
-      `Partnerek: ${r.partners} · Árucsoportok: ${r.categories}`,
+      `Partnerek: ${r.partners} · Kategóriák: ${r.categories}`,
       `Költséghelyek: ${r.cost_centers} · Helyek: ${r.locations}`,
       `Ütemezett tételek: ${r.schedules} · Árfolyamok: ${r.rates}`,
     ];
@@ -1127,12 +1319,12 @@ class HuPenzugyekPanel extends HTMLElement {
     if (r.skipped) lines.push(`Kihagyott (nulla összegű vagy hibás) tétel: ${r.skipped}`);
     if (r.split_fixed) lines.push(`Kiegészített felosztás: ${r.split_fixed}`);
     if (r.templates_skipped) lines.push(`Kihagyott sablon: ${r.templates_skipped}`);
-    if (r.budgets_skipped) lines.push(`Kihagyott költségkeret: ${r.budgets_skipped}`);
+    lines.push(`Költségkeretek: ${r.budgets}`);
     lines.push(
       r.balance_mismatches.length
         ? "Egyenleg-eltérés: " +
             r.balance_mismatches.map((m) => `${m.name} (itt ${m.imported}, Financisto ${m.financisto})`).join("; ")
-        : "Minden fiók egyenlege egyezik a Financistóval."
+        : "Minden számla egyenlege egyezik a Financistóval."
     );
     this._dlg = {
       type: "simple",
@@ -1152,6 +1344,14 @@ class HuPenzugyekPanel extends HTMLElement {
     if (!el || !el.dataset) return;
     const value = el.type === "checkbox" ? el.checked : el.value;
     const d = this._dlg;
+    if (el.dataset.fc && d) {
+      const list = d.v[el.dataset.fc] || (d.v[el.dataset.fc] = []);
+      const id = Number(el.value);
+      const at = list.indexOf(id);
+      if (el.checked && at < 0) list.push(id);
+      if (!el.checked && at >= 0) list.splice(at, 1);
+      return;
+    }
     if (el.dataset.f && d) {
       d.v[el.dataset.f] = value;
       if (d.type === "tx") {
@@ -1211,7 +1411,7 @@ class HuPenzugyekPanel extends HTMLElement {
       case "tx-new":
         if (!this._boot) break;
         if (!this._boot.accounts.some((a) => !a.archived)) {
-          this._toast("Előbb vegyél fel egy fiókot a Törzsadatok fülön.");
+          this._toast("Előbb vegyél fel egy számlát a Törzsadatok fülön.");
           break;
         }
         this._openTx("tx");
@@ -1221,7 +1421,7 @@ class HuPenzugyekPanel extends HTMLElement {
         break;
       case "sch-new":
         if (!this._boot.accounts.some((a) => !a.archived)) {
-          this._toast("Előbb vegyél fel egy fiókot a Törzsadatok fülön.");
+          this._toast("Előbb vegyél fel egy számlát a Törzsadatok fülön.");
           break;
         }
         this._openTx("sched");
@@ -1242,7 +1442,7 @@ class HuPenzugyekPanel extends HTMLElement {
         this._dlg = {
           type: "simple",
           title: "Kihagyod ezt az alkalmat?",
-          text: "Nem jön létre számla, az ütemezés a következő esedékességre lép.",
+          text: "Nem jön létre bizonylat, az ütemezés a következő esedékességre lép.",
           saveLabel: "Kihagyás",
           v: {},
           onSave: async () => {
@@ -1251,6 +1451,24 @@ class HuPenzugyekPanel extends HTMLElement {
         };
         this._render();
         break;
+      case "b-new":
+        this._openBudget();
+        break;
+      case "b-edit":
+        this._openBudget(this._boot.summary.budgets.find((x) => x.id === id));
+        break;
+      case "tree-toggle":
+        if (this._expanded.has(el.dataset.key)) this._expanded.delete(el.dataset.key);
+        else this._expanded.add(el.dataset.key);
+        this._render();
+        break;
+      case "drill": {
+        const parse = (k) => (k === "null" ? null : /^-?\d+$/.test(k) ? Number(k) : k);
+        const filters = [{ group: el.dataset.g, key: parse(el.dataset.k) }];
+        if (el.dataset.g2) filters.push({ group: el.dataset.g2, key: parse(el.dataset.k2) });
+        this._run(() => this._openEntries(el.dataset.kind || this._rep.kind, filters, el.dataset.title));
+        break;
+      }
       case "tip": {
         const tipEl = this._content.querySelector(`#tip-${el.dataset.target}`);
         if (tipEl) tipEl.textContent = el.dataset.tip;

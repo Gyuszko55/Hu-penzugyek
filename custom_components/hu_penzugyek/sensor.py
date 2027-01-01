@@ -1,4 +1,4 @@
-"""Szenzorok: fiókegyenlegek, havi összegek, esedékes tételek."""
+"""Szenzorok: számlaegyenlegek, havi összegek, esedékes tételek."""
 
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ async def async_setup_entry(
                 coordinator, entry, currency, "month_income", "Havi bevétel", "mdi:cash-plus"
             ),
             DueSensor(coordinator, entry),
+            BudgetSensor(coordinator, entry),
         ]
     )
 
@@ -87,7 +88,7 @@ class SummarySensor(_Base):
 
 
 class AccountSensor(_Base):
-    """Egy fiók aktuális egyenlege – csak a ténylegesen kifizetett tételekből."""
+    """Egy számla aktuális egyenlege – csak a ténylegesen kifizetett tételekből."""
 
     _attr_device_class = SensorDeviceClass.MONETARY
     _attr_state_class = SensorStateClass.TOTAL
@@ -119,6 +120,34 @@ class AccountSensor(_Base):
     def extra_state_attributes(self) -> dict[str, Any] | None:
         account = self._account()
         return {"account_type": account["type"]} if account else None
+
+
+class BudgetSensor(_Base):
+    """A túllépett havi költségkeretek száma."""
+
+    _attr_name = "Túllépett keretek"
+    _attr_icon = "mdi:chart-donut"
+
+    def __init__(self, coordinator, entry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_budgets_over"
+
+    def _budgets(self) -> list[dict[str, Any]]:
+        return (self.coordinator.data or {}).get("budgets", [])
+
+    @property
+    def native_value(self) -> int:
+        return sum(1 for b in self._budgets() if b["status"] == "over")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "expected_over": [b["name"] for b in self._budgets() if b["status"] == "warn"],
+            "items": [
+                {k: b[k] for k in ("name", "amount", "spent", "projected", "status")}
+                for b in self._budgets()
+            ],
+        }
 
 
 class DueSensor(_Base):

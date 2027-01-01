@@ -16,11 +16,12 @@ import json
 import re
 import sqlite3
 import threading
+import unicodedata
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 KINDS = ("expense", "income", "transfer")
 FREQS = ("once", "daily", "weekly", "monthly", "yearly")
@@ -38,6 +39,9 @@ READ_METHODS = {
     "report",
     "report_monthly",
     "rate_list",
+    "statement",
+    "entries",
+    "budget_list",
 }
 WRITE_METHODS = {
     "account_save",
@@ -53,6 +57,8 @@ WRITE_METHODS = {
     "import_financisto",
     "rate_save",
     "rate_delete",
+    "budget_save",
+    "budget_delete",
 }
 API_METHODS = READ_METHODS | WRITE_METHODS
 
@@ -132,6 +138,17 @@ CREATE TABLE IF NOT EXISTS rates (
     rate REAL NOT NULL,
     UNIQUE (currency, date)
 );
+CREATE TABLE IF NOT EXISTS budgets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    amount INTEGER NOT NULL,
+    archived INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS budget_categories (
+    budget_id INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
+    category_id INTEGER NOT NULL REFERENCES categories(id),
+    PRIMARY KEY (budget_id, category_id)
+);
 CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions(date);
 CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions(account_id);
 CREATE INDEX IF NOT EXISTS idx_lines_tx ON lines(transaction_id);
@@ -161,7 +178,7 @@ COMMIT;
 """
 
 # Kimutatás-csoportosítások: a nyers SQL kulcs, amelyet Python oldalon
-# oldunk fel névre (az árucsoportoknál teljes útvonalra vagy főcsoportra).
+# oldunk fel névre (a kategóriáknál teljes útvonalra vagy főkategóriára).
 _GROUPS = {
     "partner": "t.partner_id",
     "cost_center": "l.cost_center_id",
@@ -177,6 +194,15 @@ _REPORT_FROM = """
     JOIN transactions t ON t.id = l.transaction_id
     JOIN accounts a ON a.id = t.account_id
 """
+
+# Összeg a fő pénznemre váltva: a tétel napján érvényes (annál nem későbbi)
+# árfolyamon; ha csak későbbi van, a legkorábbin. Árfolyam nélkül NULL.
+_CONVERT = (
+    "l.amount * CASE WHEN a.currency = ? THEN 1.0 ELSE COALESCE("
+    "(SELECT r.rate FROM rates r WHERE r.currency = a.currency AND r.date <= t.date"
+    " ORDER BY r.date DESC LIMIT 1),"
+    "(SELECT r.rate FROM rates r WHERE r.currency = a.currency ORDER BY r.date LIMIT 1)) END"
+)
 
 _FIN_ACCOUNT_TYPES = {
     "CASH": "cash",
@@ -208,6 +234,12 @@ def _parse_date(value: Any, field: str = "dátum") -> date:
         return date.fromisoformat(str(value))
     except (TypeError, ValueError) as err:
         raise ValidationError(f"Érvénytelen {field}.") from err
+
+
+def _sort_key(text: str | None) -> str:
+    """Ékezetfüggetlen rendezőkulcs (É az E mellé kerül, nem a Z után)."""
+    base = unicodedata.normalize("NFKD", text or "")
+    return "".join(ch for ch in base if not unicodedata.combining(ch)).casefold()
 
 
 def _opt_int(value: Any) -> int | None:
@@ -268,7 +300,7 @@ class Database:
         conn.row_factory = sqlite3.Row
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version == 1:
-            # 0.1.0-s adatbázis: pénznem, árucsoport-hierarchia, helyek.
+            # 0.1.0-s adatbázis: pénznem, kategória-hierarchia, helyek.
             conn.execute("PRAGMA foreign_keys = OFF")
             conn.executescript(_MIGRATE_V1)
         conn.execute("PRAGMA foreign_keys = ON")
@@ -300,7 +332,7 @@ class Database:
                 if "UNIQUE" in str(err):
                     raise ValidationError("Ilyen néven már létezik tétel.") from err
                 raise ValidationError(
-                    "A hivatkozott fiók, partner, árucsoport vagy költséghely nem létezik."
+                    "A hivatkozott számla, partner, kategória vagy költséghely nem létezik."
                 ) from err
             except TypeError as err:
                 self._conn.rollback()
@@ -318,7 +350,7 @@ class Database:
     def _today(self) -> date:
         return date.today()
 
-    # ---------------------------------------------------------------- fiókok
+    # ---------------------------------------------------------------- számlák
 
     def _accounts(self) -> list[dict[str, Any]]:
         rows = self._q(
@@ -342,13 +374,13 @@ class Database:
                 "opening_balance": _from_minor(r["opening_balance"]),
                 "balance": _from_minor(r["balance"]),
             }
-            for r in rows
+            for r in sorted(rows, key=lambda r: (r["archived"], _sort_key(r["name"])))
         ]
 
     def _account_currency(self, account_id: int) -> str:
         row = self._one("SELECT currency FROM accounts WHERE id=?", (account_id,))
         if not row:
-            raise ValidationError("A megadott fiók nem létezik.")
+            raise ValidationError("A megadott számla nem létezik.")
         return row["currency"]
 
     def _account_save(
@@ -362,9 +394,9 @@ class Database:
     ) -> dict[str, Any]:
         name = (name or "").strip()
         if not name:
-            raise ValidationError("A fiók neve kötelező.")
+            raise ValidationError("A számla neve kötelező.")
         if type not in ACCOUNT_TYPES:
-            raise ValidationError("Érvénytelen fióktípus.")
+            raise ValidationError("Érvénytelen számlatípus.")
         currency = (currency or self._currency).strip().upper()
         if not re.fullmatch(r"[A-Z]{3}", currency):
             raise ValidationError("A pénznem hárombetűs kód legyen (pl. HUF, EUR).")
@@ -378,7 +410,7 @@ class Database:
                 )["n"]
                 if used:
                     raise ValidationError(
-                        "A pénznem nem módosítható, mert a fiókon már van könyvelt tétel."
+                        "A pénznem nem módosítható, mert a számlán már van könyvelt tétel."
                     )
             self._conn.execute(
                 "UPDATE accounts SET name=?, type=?, opening_balance=?, archived=?, currency=?"
@@ -408,7 +440,7 @@ class Database:
     # ------------------------------------------------------------ törzsadatok
 
     def _cat_info(self) -> dict[int, dict[str, Any]]:
-        """Árucsoportonként a teljes útvonal, a főcsoport és a mélység."""
+        """Kategóriánként a teljes útvonal, a főkategória és a mélység."""
         rows = {r["id"]: r for r in self._q("SELECT id, name, parent_id FROM categories")}
         info: dict[int, dict[str, Any]] = {}
         for cid in rows:
@@ -440,12 +472,12 @@ class Database:
                 }
                 for r in rows
             ]
-            out.sort(key=lambda c: c["label"].casefold())
+            out.sort(key=lambda c: _sort_key(c["label"]))
             return out
-        rows = self._q(
-            f"SELECT id, name, archived FROM {table} ORDER BY archived, name COLLATE NOCASE"
-        )
-        return [{"id": r["id"], "name": r["name"], "archived": bool(r["archived"])} for r in rows]
+        rows = self._q(f"SELECT id, name, archived FROM {table}")
+        out = [{"id": r["id"], "name": r["name"], "archived": bool(r["archived"])} for r in rows]
+        out.sort(key=lambda r: (r["archived"], _sort_key(r["name"])))
+        return out
 
     def _master_save(
         self,
@@ -468,7 +500,7 @@ class Database:
             if parent and id:
                 info = self._cat_info()
                 if parent not in info or int(id) in info[parent]["chain"]:
-                    raise ValidationError("Az árucsoport nem lehet saját maga alcsoportja.")
+                    raise ValidationError("A kategória nem lehet saját maga alkategóriája.")
             cols.append("parent_id")
             vals.append(parent)
         if id:
@@ -490,6 +522,10 @@ class Database:
             return bool(n)
         col = "category_id" if table == "categories" else "cost_center_id"
         if self._one(f"SELECT COUNT(*) AS n FROM lines WHERE {col}=?", (id,))["n"]:
+            return True
+        if table == "categories" and self._one(
+            "SELECT COUNT(*) AS n FROM budget_categories WHERE category_id=?", (id,)
+        )["n"]:
             return True
         if table == "categories" and self._one(
             "SELECT COUNT(*) AS n FROM categories WHERE parent_id=?", (id,)
@@ -531,7 +567,7 @@ class Database:
             raise ValidationError("Érvénytelen típus.")
         account_id = _opt_int(data.get("account_id"))
         if not account_id:
-            raise ValidationError("A fiók megadása kötelező.")
+            raise ValidationError("A számla megadása kötelező.")
         currency = self._account_currency(account_id)
         amount = _to_minor(data.get("amount"))
         if amount <= 0:
@@ -542,16 +578,16 @@ class Database:
         if kind == "transfer":
             to_account_id = _opt_int(data.get("to_account_id"))
             if not to_account_id:
-                raise ValidationError("Átvezetésnél a célfiók megadása kötelező.")
+                raise ValidationError("Átvezetésnél a célszámla megadása kötelező.")
             if to_account_id == account_id:
-                raise ValidationError("A forrás- és a célfiók nem lehet azonos.")
+                raise ValidationError("A forrás- és a célszámla nem lehet azonos.")
             if self._account_currency(to_account_id) != currency:
                 if not allow_fx:
-                    raise ValidationError("Eltérő pénznemű fiókok közti átvezetés nem ütemezhető.")
+                    raise ValidationError("Eltérő pénznemű számlák közti átvezetés nem ütemezhető.")
                 to_amount = _to_minor(data.get("to_amount"))
                 if to_amount <= 0:
                     raise ValidationError(
-                        "Eltérő pénznemű fiókok között a jóváírt összeget is meg kell adni."
+                        "Eltérő pénznemű számlák között a jóváírt összeget is meg kell adni."
                     )
         else:
             partner_id = self._partner_id(data.get("partner_id"), data.get("partner_name"))
@@ -714,7 +750,7 @@ class Database:
     def _tx_get(self, id: int) -> dict[str, Any]:
         rows = self._tx_rows("WHERE t.id = ?", [int(id)], 1, 0)
         if not rows:
-            raise ValidationError("A számla nem található.")
+            raise ValidationError("A bizonylat nem található.")
         return rows[0]
 
     def _tx_write(
@@ -738,7 +774,7 @@ class Database:
         )
         if tx_id:
             if not self._one("SELECT 1 FROM transactions WHERE id=?", (tx_id,)):
-                raise ValidationError("A számla nem található.")
+                raise ValidationError("A bizonylat nem található.")
             self._conn.execute(
                 """UPDATE transactions SET date=?, kind=?, account_id=?, to_account_id=?,
                    to_amount=?, partner_id=?, location_id=?, amount=?, note=? WHERE id=?""",
@@ -945,9 +981,9 @@ class Database:
             "note": (note if note is not None else row["note"] or row["name"]).strip(),
         }
         if self._account_currency(head["account_id"]) != self._account_currency(row["account_id"]):
-            raise ValidationError("Csak azonos pénznemű fiókra könyvelhető.")
+            raise ValidationError("Csak azonos pénznemű számlára könyvelhető.")
         if head["kind"] == "transfer" and head["account_id"] == head["to_account_id"]:
-            raise ValidationError("A forrás- és a célfiók nem lehet azonos.")
+            raise ValidationError("A forrás- és a célszámla nem lehet azonos.")
         paid_on = _parse_date(date) if date else self._today()
         tx_id = self._tx_write(head, lines, paid_on, schedule_id=row["id"])
         self._schedule_advance(row)
@@ -1202,6 +1238,318 @@ class Database:
             "totals": [round(sum(r["values"][i] for r in rows), 2) for i in range(len(months))],
         }
 
+    # ------------------------------------------------ jelentés és lefúrás
+
+    def _amount_sql(self, currency: str | None) -> tuple[str, list[Any], str, list[Any]]:
+        """(összeg-kifejezés, elé kerülő paraméterek, WHERE-kiegészítés, paraméterei)."""
+        cur = (currency or self._currency).upper()
+        if cur == "ALL":
+            return _CONVERT, [self._currency], "", []
+        return "l.amount", [], " AND a.currency = ?", [cur]
+
+    @staticmethod
+    def _account_filter(account_ids: Any) -> tuple[str, list[int]]:
+        ids = [int(i) for i in (account_ids or []) if _opt_int(i)]
+        if not ids:
+            return "", []
+        return f" AND t.account_id IN ({','.join('?' * len(ids))})", ids
+
+    def _cat_descendants(self, ids: list[int]) -> list[int]:
+        """A megadott kategóriák és minden alkategóriájuk."""
+        wanted = set(ids)
+        return [cid for cid, item in self._cat_info().items() if wanted & set(item["chain"])]
+
+    def _statement(
+        self,
+        date_from: str,
+        date_to: str,
+        account_ids: list[int] | None = None,
+        currency: str | None = None,
+    ) -> dict[str, Any]:
+        """Bevételek és kiadások egy nézetben, kategóriafával és cash flow adatokkal."""
+        d_from, d_to = self._check_range(date_from, date_to)
+        p_from, p_to = _prev_range(d_from, d_to)
+        amount, pre, cur_where, cur_args = self._amount_sql(currency)
+        acc_where, acc_args = self._account_filter(account_ids)
+        where = (
+            "WHERE t.kind IN ('expense', 'income') AND t.date >= ? AND t.date <= ?"
+            f"{cur_where}{acc_where}"
+        )
+
+        def load(start: date, end: date) -> tuple[dict[str, dict[Any, int]], dict[str, int]]:
+            args = [*pre, start.isoformat(), end.isoformat(), *cur_args, *acc_args]
+            sums: dict[str, dict[Any, int]] = {"expense": {}, "income": {}}
+            for r in self._q(
+                f"SELECT t.kind AS kind, l.category_id AS cat, SUM({amount}) AS total"
+                f" {_REPORT_FROM} {where} GROUP BY t.kind, l.category_id",
+                args,
+            ):
+                if r["total"] is not None:
+                    sums[r["kind"]][r["cat"]] = round(r["total"])
+            counts = {"expense": 0, "income": 0}
+            for r in self._q(
+                f"SELECT t.kind AS kind, COUNT(DISTINCT t.id) AS n {_REPORT_FROM} {where}"
+                " GROUP BY t.kind",
+                args[len(pre):],
+            ):
+                counts[r["kind"]] = r["n"]
+            return sums, counts
+
+        current, counts = load(d_from, d_to)
+        previous, _ = load(p_from, p_to)
+
+        rows = {r["id"]: r for r in self._q("SELECT id, name, parent_id FROM categories")}
+        kids: dict[Any, list[int]] = {}
+        for cid, row in rows.items():
+            parent = row["parent_id"] if row["parent_id"] in rows else None
+            kids.setdefault(parent, []).append(cid)
+
+        def tree(cur: dict[Any, int], prev: dict[Any, int]) -> list[dict[str, Any]]:
+            def node(cid: int) -> dict[str, Any] | None:
+                children = [n for n in (node(k) for k in kids.get(cid, [])) if n]
+                own, own_prev = cur.get(cid, 0), prev.get(cid, 0)
+                total = own + sum(c["total"] for c in children)
+                total_prev = own_prev + sum(c["prev"] for c in children)
+                if not children and not own and not own_prev:
+                    return None
+                if children and (own or own_prev):
+                    # A közvetlenül a szülőre könyvelt összeg külön sorban.
+                    children.append(
+                        {"id": cid, "name": rows[cid]["name"], "total": own, "prev": own_prev,
+                         "own": True, "children": []}
+                    )
+                children.sort(key=lambda c: -abs(c["total"]))
+                return {"id": cid, "name": rows[cid]["name"], "total": total, "prev": total_prev,
+                        "own": not children, "children": children}
+
+            out = [n for n in (node(k) for k in kids.get(None, [])) if n]
+            if cur.get(None) or prev.get(None):
+                out.append({"id": None, "name": None, "total": cur.get(None, 0),
+                            "prev": prev.get(None, 0), "own": True, "children": []})
+            out.sort(key=lambda c: -abs(c["total"]))
+            return out
+
+        def to_float(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            return [
+                {**n, "total": _from_minor(n["total"]), "prev": _from_minor(n["prev"]),
+                 "children": to_float(n["children"])}
+                for n in nodes
+            ]
+
+        def side(kind: str) -> dict[str, Any]:
+            return {
+                "total": _from_minor(sum(current[kind].values())),
+                "prev": _from_minor(sum(previous[kind].values())),
+                "count": counts[kind],
+                "tree": to_float(tree(current[kind], previous[kind])),
+            }
+
+        income, expense = side("income"), side("expense")
+        today = self._today()
+        last = min(d_to, today) if d_from <= today else d_to
+        return {
+            "date_from": d_from.isoformat(),
+            "date_to": d_to.isoformat(),
+            "prev_from": p_from.isoformat(),
+            "prev_to": p_to.isoformat(),
+            **self._report_currency(currency),
+            "days": max((last - d_from).days + 1, 1),
+            "income": income,
+            "expense": expense,
+            "net": round(income["total"] - expense["total"], 2),
+            "prev_net": round(income["prev"] - expense["prev"], 2),
+        }
+
+    def _entries(
+        self,
+        date_from: str,
+        date_to: str,
+        kind: str = "expense",
+        filters: list[dict[str, Any]] | None = None,
+        account_ids: list[int] | None = None,
+        currency: str | None = None,
+        limit: int = 300,
+    ) -> dict[str, Any]:
+        """Egy kimutatás-sor mögötti tételsorok (lefúrás)."""
+        if kind not in ("expense", "income"):
+            raise ValidationError("A lefúrás kiadásra vagy bevételre kérhető.")
+        d_from, d_to = self._check_range(date_from, date_to)
+        where = "WHERE t.kind = ? AND t.date >= ? AND t.date <= ?"
+        args: list[Any] = [kind, d_from.isoformat(), d_to.isoformat()]
+        cur = (currency or self._currency).upper()
+        if cur != "ALL":
+            where += " AND a.currency = ?"
+            args.append(cur)
+        acc_where, acc_args = self._account_filter(account_ids)
+        where += acc_where
+        args += acc_args
+        for flt in filters or []:
+            group, key = flt.get("group"), flt.get("key")
+            if group in ("category_tree", "category_top"):
+                if key is None:
+                    where += " AND l.category_id IS NULL"
+                else:
+                    ids = self._cat_descendants([int(key)]) or [-1]
+                    where += f" AND l.category_id IN ({','.join('?' * len(ids))})"
+                    args += ids
+            elif group in _GROUPS:
+                if key is None:
+                    where += f" AND {_GROUPS[group]} IS NULL"
+                else:
+                    where += f" AND {_GROUPS[group]} = ?"
+                    args.append(key)
+            else:
+                raise ValidationError("Ismeretlen szűrő.")
+        limit = min(max(int(limit), 1), 1000)
+        rows = self._q(
+            f"""
+            SELECT t.id AS tx_id, t.date, t.note AS tx_note, l.note, l.amount, l.category_id,
+                   a.name AS account_name, a.currency, p.name AS partner_name,
+                   cc.name AS cost_center_name
+            {_REPORT_FROM}
+            LEFT JOIN partners p ON p.id = t.partner_id
+            LEFT JOIN cost_centers cc ON cc.id = l.cost_center_id
+            {where}
+            ORDER BY t.date DESC, t.id DESC, l.id LIMIT ?
+            """,
+            [*args, limit + 1],
+        )
+        cats = self._cat_info()
+        return {
+            "kind": kind,
+            "truncated": len(rows) > limit,
+            "items": [
+                {
+                    "tx_id": r["tx_id"],
+                    "date": r["date"],
+                    "partner_name": r["partner_name"],
+                    "account_name": r["account_name"],
+                    "currency": r["currency"],
+                    "amount": _from_minor(r["amount"]),
+                    "note": r["note"] or r["tx_note"],
+                    "category_name": cats[r["category_id"]]["path"] if r["category_id"] in cats else None,
+                    "cost_center_name": r["cost_center_name"],
+                }
+                for r in rows[:limit]
+            ],
+        }
+
+    # ---------------------------------------------------------- költségvetés
+
+    def _budget_list(self, month: str | None = None) -> list[dict[str, Any]]:
+        """Havi keretek az adott hónap költésével és a várható hó végi összeggel.
+
+        A várható összeg: az eddigi költés + a hónapban még esedékes ütemezett
+        tételek + az eseti (nem ütemezésből származó) költés napi üteme a hátralévő
+        napokra. Így a havonta egyszer fizetett rezsi nem torzítja az előrejelzést.
+        """
+        today = self._today()
+        first = _parse_date(f"{month}-01", "hónap") if month else today.replace(day=1)
+        days = calendar.monthrange(first.year, first.month)[1]
+        last = first.replace(day=days)
+        is_current = first <= today <= last
+        elapsed = today.day if is_current else days
+        info = self._cat_info()
+        latest = self._latest_rates()
+
+        planned_lines: list[tuple[int | None, float]] = []
+        if is_current:
+            for sch in self._q(
+                "SELECT s.*, a.currency AS currency FROM schedules s"
+                " JOIN accounts a ON a.id = s.account_id WHERE s.active = 1 AND s.kind = 'expense'"
+            ):
+                rate = 1.0 if sch["currency"] == self._currency else latest.get(sch["currency"])
+                if rate is None:
+                    continue
+                cur: date | None = date.fromisoformat(sch["next_due"])
+                count = 0
+                while cur is not None and cur <= last and count < 100:
+                    if sch["end_date"] and cur.isoformat() > sch["end_date"]:
+                        break
+                    for ln in json.loads(sch["lines"]):
+                        planned_lines.append((ln.get("category_id"), ln["amount"] * rate))
+                    cur = _next_date(sch["freq"], sch["interval_n"], sch["anchor_day"], cur)
+                    count += 1
+
+        out = []
+        for bud in self._q("SELECT * FROM budgets ORDER BY archived, name COLLATE NOCASE"):
+            cat_ids = [
+                r["category_id"]
+                for r in self._q(
+                    "SELECT category_id FROM budget_categories WHERE budget_id = ?", (bud["id"],)
+                )
+            ]
+            covered = set(self._cat_descendants(cat_ids))
+            spent = adhoc = 0
+            if covered:
+                marks = ",".join("?" * len(covered))
+                for r in self._q(
+                    f"SELECT t.schedule_id IS NOT NULL AS scheduled, SUM({_CONVERT}) AS total"
+                    f" {_REPORT_FROM} WHERE t.kind = 'expense' AND t.date >= ? AND t.date <= ?"
+                    f" AND l.category_id IN ({marks}) GROUP BY scheduled",
+                    [self._currency, first.isoformat(), last.isoformat(), *covered],
+                ):
+                    total = round(r["total"] or 0)
+                    spent += total
+                    if not r["scheduled"]:
+                        adhoc += total
+            planned = round(sum(amt for cat, amt in planned_lines if cat in covered))
+            pace = round(adhoc / elapsed * (days - elapsed)) if is_current and elapsed else 0
+            projected = spent + planned + max(pace, 0)
+            limit = bud["amount"]
+            status = "over" if spent > limit else "warn" if projected > limit else "ok"
+            out.append(
+                {
+                    "id": bud["id"],
+                    "name": bud["name"],
+                    "amount": _from_minor(limit),
+                    "archived": bool(bud["archived"]),
+                    "category_ids": cat_ids,
+                    "categories": [info[c]["path"] for c in cat_ids if c in info],
+                    "spent": _from_minor(spent),
+                    "planned": _from_minor(planned),
+                    "projected": _from_minor(projected),
+                    "remaining": _from_minor(limit - spent),
+                    "status": status,
+                }
+            )
+        out.sort(key=lambda b: (b["archived"], _sort_key(b["name"])))
+        return out
+
+    def _budget_save(self, budget: dict[str, Any]) -> dict[str, Any]:
+        name = (budget.get("name") or "").strip()
+        if not name:
+            raise ValidationError("A keret neve kötelező.")
+        amount = _to_minor(budget.get("amount"))
+        if amount <= 0:
+            raise ValidationError("A keret összegének nullánál nagyobbnak kell lennie.")
+        cat_ids = sorted({int(c) for c in (budget.get("category_ids") or []) if _opt_int(c)})
+        if not cat_ids:
+            raise ValidationError("Legalább egy kategóriát válassz a kerethez.")
+        archived = int(bool(budget.get("archived")))
+        bid = _opt_int(budget.get("id"))
+        if bid:
+            self._conn.execute(
+                "UPDATE budgets SET name=?, amount=?, archived=? WHERE id=?",
+                (name, amount, archived, bid),
+            )
+            self._conn.execute("DELETE FROM budget_categories WHERE budget_id=?", (bid,))
+        else:
+            bid = self._conn.execute(
+                "INSERT INTO budgets (name, amount, archived) VALUES (?,?,?)",
+                (name, amount, archived),
+            ).lastrowid
+        self._conn.executemany(
+            "INSERT INTO budget_categories (budget_id, category_id) VALUES (?,?)",
+            [(bid, c) for c in cat_ids],
+        )
+        return {"id": bid}
+
+    def _budget_delete(self, id: int) -> dict[str, Any]:
+        self._conn.execute("DELETE FROM budget_categories WHERE budget_id=?", (int(id),))
+        self._conn.execute("DELETE FROM budgets WHERE id=?", (int(id),))
+        return {"ok": True}
+
     # ------------------------------------------------------------ összesítés
 
     def _summary(self) -> dict[str, Any]:
@@ -1251,6 +1599,7 @@ class Database:
             "totals": totals,
             "total_all": total_all,
             "missing_rates": missing,
+            "budgets": [b for b in self._budget_list() if not b["archived"]],
             "month_expense": _from_minor(sums.get("expense")),
             "month_income": _from_minor(sums.get("income")),
             "due": due,
@@ -1344,7 +1693,7 @@ class Database:
                 elif last_key:
                     record[last_key] += "\n" + line  # többsoros megjegyzés
         if "account" not in entities or "transactions" not in entities:
-            raise ValidationError("A fájl nem Financisto mentés (hiányzó fiókok vagy tételek).")
+            raise ValidationError("A fájl nem Financisto mentés (hiányzó számlák vagy tételek).")
         return entities
 
     @staticmethod
@@ -1396,8 +1745,8 @@ class Database:
                 "Az adatbázis nem üres. Az importálás minden meglévő adatot lecserél – "
                 "ezt külön meg kell erősíteni."
             )
-        for table in ("lines", "transactions", "schedules", "accounts", "partners",
-                      "cost_centers", "locations", "rates"):
+        for table in ("budget_categories", "budgets", "lines", "transactions", "schedules",
+                      "accounts", "partners", "cost_centers", "locations", "rates"):
             self._conn.execute(f"DELETE FROM {table}")
         self._conn.execute("UPDATE categories SET parent_id = NULL")
         self._conn.execute("DELETE FROM categories")
@@ -1413,13 +1762,13 @@ class Database:
         def to_date(ms: Any) -> date:
             return datetime.fromtimestamp(int(ms) / 1000, zone).date()
 
-        # --- pénznemek és fiókok
+        # --- pénznemek és számlák
         currencies = {c["_id"]: (c.get("name") or self._currency).upper() for c in ents.get("currency", [])}
         account_ids: dict[str, int] = {}
         account_cur: dict[str, str] = {}
         used_names: set[str] = set()
         for acc in ents["account"]:
-            name = title(acc) or f"Fiók {acc['_id']}"
+            name = title(acc) or f"Számla {acc['_id']}"
             base, n = name, 2
             while name.casefold() in used_names:
                 name, n = f"{base} ({n})", n + 1
@@ -1465,7 +1814,7 @@ class Database:
             )
             rates_loaded += 1
 
-        # --- árucsoportok (a Financisto „nested set” fájából szülő–gyerek fa)
+        # --- kategóriák (a Financisto „nested set” fájából szülő–gyerek fa)
         category_ids: dict[str, int] = {}
         stack: list[dict[str, str]] = []
         siblings: set[tuple[int | None, str]] = set()
@@ -1475,7 +1824,7 @@ class Database:
             while stack and int(stack[-1].get("right", 0)) < int(cat.get("left", 0)):
                 stack.pop()
             parent = category_ids[stack[-1]["_id"]] if stack else None
-            name = (title(cat) or f"Árucsoport {cat['_id']}").replace(PATH_SEP.strip(), "-")
+            name = (title(cat) or f"Kategória {cat['_id']}").replace(PATH_SEP.strip(), "-")
             base, n = name, 2
             while (parent, name.casefold()) in siblings:
                 name, n = f"{base} ({n})", n + 1
@@ -1559,7 +1908,7 @@ class Database:
                 "note": (tx.get("note") or "").strip(),
             }
             if head["location_id"] is None:
-                # Felosztott számlánál a hely a tételsorokon van: ha egyezik, átvesszük.
+                # Felosztott bizonylatnál a hely a tételsorokon van: ha egyezik, átvesszük.
                 places = {
                     location_ids.get(kid.get("location_id", ""))
                     for kid in children.get(tx["_id"], [])
@@ -1642,6 +1991,27 @@ class Database:
             stats["transactions"] += 1
             stats["lines"] += len(lines)
 
+        # --- költségkeretek (az ismétlődő példányok közül csak az eredeti)
+        budgets_loaded = 0
+        seen_budgets: set[str] = set()
+        for bud in ents.get("budget", []):
+            name = title(bud)
+            cat_ids = [category_ids[c] for c in (bud.get("category_id") or "").split(",")
+                       if c in category_ids]
+            amount = abs(int(bud.get("amount") or 0))
+            if (not name or not cat_ids or not amount or name.casefold() in seen_budgets
+                    or bud.get("parent_budget_id", "0") not in ("0", "")):
+                continue
+            seen_budgets.add(name.casefold())
+            bid = self._conn.execute(
+                "INSERT INTO budgets (name, amount) VALUES (?,?)", (name, amount)
+            ).lastrowid
+            self._conn.executemany(
+                "INSERT INTO budget_categories (budget_id, category_id) VALUES (?,?)",
+                [(bid, c) for c in sorted(set(cat_ids))],
+            )
+            budgets_loaded += 1
+
         # --- ellenőrzés: az egyenlegek egyezzenek a Financistóban tárolttal
         ours = {a["id"]: a for a in self._accounts()}
         mismatches = []
@@ -1656,7 +2026,7 @@ class Database:
             partners=len(set(partner_ids.values())),
             cost_centers=len(set(cost_center_ids.values())),
             locations=len(set(location_ids.values())),
-            budgets_skipped=len(ents.get("budget", [])),
+            budgets=budgets_loaded,
             rates=rates_loaded,
             balance_mismatches=mismatches,
         )
