@@ -219,6 +219,10 @@ const STYLE = `
   .rb.on { background:var(--primary-color); color:#fff; }
   label.btn.pick { display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:14px; color:var(--primary-text-color);
     width:auto; margin:0; border:1px solid var(--divider-color); border-radius:8px; padding:8px 12px; min-height:40px; box-sizing:border-box; }
+  .foldh { display:flex; align-items:center; gap:8px; cursor:pointer; min-height:40px; }
+  .foldi { flex:0 0 auto; width:20px; height:20px; fill:none; stroke:var(--secondary-text-color); stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; transition:transform .15s; }
+  .foldi.open { transform:rotate(90deg); }
+  .foldb { margin-top:8px; }
   .fxh { font-size:12.5px; color:var(--secondary-text-color); text-align:center; }
   .hdr { display:flex; gap:6px; }
   .hbtn { position:relative; display:flex; align-items:center; justify-content:center; min-height:46px; border-radius:8px;
@@ -336,6 +340,7 @@ class HuPenzugyekPanel extends HTMLElement {
     this._txFilter = { date_from: "", date_to: "", account_id: "", search: "" };
     this._txLimit = 300;
     this._txPanel = "";
+    this._folds = new Set(); // a Törzsadatok fül kinyitott listái
     this._accOpen = null;
     const [from] = periodRange("this_month");
     this._rep = {
@@ -354,6 +359,13 @@ class HuPenzugyekPanel extends HTMLElement {
     this._content = this.shadowRoot.getElementById("content");
     this._toastEl = this.shadowRoot.getElementById("toast");
     this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
+    // A lenyitható kártyák fejléce billentyűzetről is működik (Enter, szóköz).
+    this.shadowRoot.addEventListener("keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && e.target && e.target.classList && e.target.classList.contains("foldh")) {
+        e.preventDefault();
+        this._onClick(e);
+      }
+    });
     this.shadowRoot.addEventListener("pointermove", (e) => this._onChartMove(e));
     this.shadowRoot.addEventListener("pointerdown", (e) => this._onChartMove(e));
     this.shadowRoot.addEventListener("pointerout", (e) => this._onChartMove(e, true));
@@ -473,6 +485,7 @@ class HuPenzugyekPanel extends HTMLElement {
       d.audit = await this._api("audit_list", { limit: this._auditLimit || 20 });
       d.batches = await this._api("bank_batches", { limit: 5 });
       d.orphans = await this._api("doc_orphans");
+      d.sched = await this._api("schedule_list");
       d.health = await this._api("health");
     } else if (this._view === "reports") {
       const r = this._rep;
@@ -1313,9 +1326,14 @@ class HuPenzugyekPanel extends HTMLElement {
       )
       .join("");
     const more = a.total > a.items.length ? `<div class="actions" style="justify-content:center;margin-top:10px"><button class="btn" data-act="audit-more">Korábbi bejegyzések (${a.total - a.items.length})</button></div>` : "";
-    return `<div class="card"><h2>Változásnapló</h2>
-      <div class="s">Minden rögzítés, módosítás és törlés ide kerül. A törölt bizonylat innen visszahozható.</div>
-      ${rows || `<div class="empty">Még nincs bejegyzés.</div>`}${more}</div>`;
+    return this._fold(
+      "audit",
+      "Változásnapló",
+      a.total,
+      "",
+      `<div class="s">Minden rögzítés, módosítás és törlés ide kerül. A törölt bizonylat innen visszahozható.</div>
+      ${rows || `<div class="empty">Még nincs bejegyzés.</div>`}${more}`
+    );
   }
 
   // Kézi ráhagyás az alsó sáv alatt, ha a telefon rendszersávja az eszközön mégis rátakarna.
@@ -1511,7 +1529,6 @@ class HuPenzugyekPanel extends HTMLElement {
     const limit = iso(end);
     // Alapból csak a lejárt és a következő 30 napban esedékes ütemezések; a teljes lista külön kérhető.
     const counted = every.filter((s) => !s.ignored);
-    const covered = every.filter((s) => s.ignored);
     const soon = counted.filter((s) => s.active && s.pending.some((o) => o.due <= limit));
     const list = this._schedAll ? counted : soon;
     const rows = list
@@ -1532,18 +1549,6 @@ class HuPenzugyekPanel extends HTMLElement {
           </div>${buttons}</div>`;
       })
       .join("");
-    const coveredCard = covered.length
-      ? `<div class="card"><h2>A Rezsikövető kezeli (${covered.length})</h2>
-          <div class="s">Ezek az itt felvett ütemezések ugyanarra szólnak, mint a Rezsikövető egy fiókja vagy előfizetése, ezért itt nem számítanak:
-            nem várnak megerősítésre, és kimaradnak az előrejelzésből, a költségkeretekből és az értesítésből.</div>
-          ${covered
-            .map(
-              (s) => `<div class="row dim"><div class="grow"><div class="t">${esc(s.name)}</div>
-                <div class="s t">Rezsikövető: ${esc(s.ext_name)} · ${this._freqLabel(s)} · ${this._money(s.amount, s.currency)}</div></div>
-                <button class="btn" data-act="sch-force" data-id="${s.id}" data-v="1" title="Ez mégsem ugyanaz: számítson itt is">Mégis itt</button></div>`
-            )
-            .join("")}</div>`
-      : "";
     let forecast = "";
     if (fc) {
       const accounts = fc.accounts
@@ -1575,7 +1580,7 @@ class HuPenzugyekPanel extends HTMLElement {
     return `${this._rezsiCard()}<div class="card"><h2><span class="grow">Ütemezett tételek</span>
         <button class="btn primary" data-act="sch-new">+ Új ütemezés</button></h2>
         <div class="s">${this._schedAll ? "Minden ütemezés, a lezártakkal együtt." : `A lejárt és a következő ${HORIZON_DAYS} napban esedékes tételek.`}</div>
-        ${rows || `<div class="empty">${every.length ? `Nincs lejárt vagy ${HORIZON_DAYS} napon belül esedékes tétel.` : "Még nincs ütemezett tétel."}</div>`}${toggle}</div>${coveredCard}${forecast}`;
+        ${rows || `<div class="empty">${every.length ? `Nincs lejárt vagy ${HORIZON_DAYS} napon belül esedékes tétel.` : "Még nincs ütemezett tétel."}</div>`}${toggle}</div>${forecast}`;
   }
 
   _viewReports() {
@@ -1893,6 +1898,15 @@ class HuPenzugyekPanel extends HTMLElement {
       </table></div></div>`;
   }
 
+  // Lenyitható kártya: alapból csak a cím és a darabszám látszik, a lista koppintásra nyílik.
+  _fold(key, title, count, button, body) {
+    const open = this._folds.has(key);
+    return `<div class="card"><div class="foldh" data-act="fold" data-key="${key}" role="button" tabindex="0" aria-expanded="${open}">
+        <svg class="foldi ${open ? "open" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        <h2 class="grow" style="margin:0">${title}${count === null ? "" : ` <span class="s">(${count})</span>`}</h2>${button || ""}</div>
+      ${open ? `<div class="foldb">${body}</div>` : ""}</div>`;
+  }
+
   _viewMaster() {
     return Object.entries(MASTER)
       .map(([table, title]) => {
@@ -1910,9 +1924,13 @@ class HuPenzugyekPanel extends HTMLElement {
               ${sub.length ? `<div class="s">${sub.join(" · ")}</div>` : ""}</div>${extra}</div>`;
           })
           .join("");
-        return `<div class="card"><h2><span class="grow">${title}</span>
-          <button class="btn" data-act="m-new" data-table="${table}">+ Új</button></h2>
-          ${rows || `<div class="empty">Még nincs felvéve.</div>`}</div>`;
+        return this._fold(
+          `m-${table}`,
+          title,
+          this._boot[table].length,
+          `<button class="btn" data-act="m-new" data-table="${table}">+ Új</button>`,
+          rows || `<div class="empty">Még nincs felvéve.</div>`
+        );
       })
       .join("") + this._rezsiSettingsCard() + this._ratesCard() + this._bankCard() + `<div class="card"><h2>Importálás Financistóból</h2>
         <div class="s">Válaszd ki a Financisto biztonsági mentését (.backup). Átkerülnek a számlák, bizonylatok
@@ -1938,10 +1956,14 @@ class HuPenzugyekPanel extends HTMLElement {
           <div class="s">${esc(r.date)}-tól érvényes</div></div></div>`
       )
       .join("");
-    return `<div class="card"><h2><span class="grow">Árfolyamok</span>
-      <button class="btn" data-act="r-new">+ Új</button></h2>
-      <div class="s">Az átszámított összesítésekhez. Egy tételre az aznap érvényes (annál nem későbbi) árfolyam vonatkozik.</div>
-      ${rows || `<div class="empty">Még nincs árfolyam megadva.</div>`}</div>`;
+    return this._fold(
+      "rates",
+      "Árfolyamok",
+      b.rates.length,
+      `<button class="btn" data-act="r-new">+ Új</button>`,
+      `<div class="s">Az átszámított összesítésekhez. Egy tételre az aznap érvényes (annál nem későbbi) árfolyam vonatkozik.</div>
+      ${rows || `<div class="empty">Még nincs árfolyam megadva.</div>`}`
+    );
   }
 
   _openRate(rate) {
@@ -2831,8 +2853,27 @@ class HuPenzugyekPanel extends HTMLElement {
     const missing = r.missing
       ? `<div class="warn">A korábban kiválasztott háztartás már nincs meg a Rezsikövetőben, ezért most mind számít.</div>`
       : "";
+    // Az itt felvett, de a Rezsikövető által kezelt ütemezések az Ütemezett fülön nem látszanak; innen vehetők vissza.
+    const covered = (this._data.sched || []).filter((x) => x.ext_covered);
+    const handled = covered.length
+      ? `<div class="foldh" style="margin-top:8px" data-act="fold" data-key="rezsi-covered" role="button" tabindex="0" aria-expanded="${this._folds.has("rezsi-covered")}">
+          <svg class="foldi ${this._folds.has("rezsi-covered") ? "open" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          <div class="grow">Itt felvett ütemezések, amelyeket a Rezsikövető kezel <span class="s">(${covered.length})</span></div></div>
+        ${
+          this._folds.has("rezsi-covered")
+            ? `<div class="s">Ezek ugyanarra szólnak, mint a Rezsikövető egy fiókja vagy előfizetése, ezért az Ütemezett fülön nem jelennek meg, és sehol nem számítanak.
+                Ha egy találat téves, itt visszavehető.</div>${covered
+                .map(
+                  (x) => `<div class="row"><div class="grow"><div class="t">${esc(x.name)}</div>
+                    <div class="s t">Rezsikövető: ${esc(x.ext_name)} · ${this._money(x.amount, x.currency)}${x.ext_force ? " · kérésedre itt is számít" : ""}</div></div>
+                    <button class="btn" data-act="sch-force" data-id="${x.id}" data-v="${x.ext_force ? 0 : 1}">${x.ext_force ? "Kezelje a Rezsikövető" : "Mégis itt"}</button></div>`
+                )
+                .join("")}`
+            : ""
+        }`
+      : "";
     return `<div class="card"><h2>Rezsikövető</h2>
-      <label>Háztartás<select data-set="rezsi_home">${options}</select></label>
+      <label>Háztartás<select data-set="rezsi_home">${options}</select></label>${handled}
       <div class="s" style="margin-top:6px">Ennek a háztartásnak a fizetendő számlái jelennek meg az Ütemezett fülön. „Mind” esetén a Rezsikövető összes háztartása számít.</div>
       ${missing}</div>`;
   }
@@ -3362,6 +3403,11 @@ class HuPenzugyekPanel extends HTMLElement {
         break;
       case "doc-unqueue":
         d.pending.splice(Number(el.dataset.i), 1);
+        this._render();
+        break;
+      case "fold":
+        if (this._folds.has(el.dataset.key)) this._folds.delete(el.dataset.key);
+        else this._folds.add(el.dataset.key);
         this._render();
         break;
       case "bank-map":

@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.22.0 (kísérleti változat)
+Verzió: 0.22.1 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -304,8 +304,9 @@ számít**, ha ugyanarra szól, mint a Rezsikövető egy fiókja vagy előfizet�
 
 Az egyezést a panel állapítja meg: a fiók vagy a tétel neve, illetve a szolgáltató egyezik az ütemezés
 nevével vagy partnerével, vagy az ütemezés nevében szerepel a közmű fajtája (áram, villany, gáz, víz,
-csatorna, távhő, hulladék, szemét). Az Ütemezett fülön ezek külön kártyán látszanak („A Rezsikövető
-kezeli”); ha egy találat téves, a „Mégis itt” gombbal visszavehető. Csak a Törzsadatoknál kiválasztott
+csatorna, távhő, hulladék, szemét). Az Ütemezett fülön ezek egyáltalán nem jelennek meg. A listájuk
+a Törzsadatok fül Rezsikövető kártyáján nyitható le; ha egy találat téves, ott a „Mégis itt” gombbal
+visszavehető. Csak a Törzsadatoknál kiválasztott
 háztartás fiókjai számítanak. Ha a Rezsikövető megszűnik, a jelölések maguktól törlődnek.
 
 A költségkeretek külön fülön vannak (Költségvetés).
@@ -327,7 +328,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.22.0)
+## Ismert korlátok (0.22.1)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.
