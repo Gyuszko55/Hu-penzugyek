@@ -37,3 +37,28 @@ def test_engine_does_not_import_home_assistant():
             elif isinstance(node, ast.ImportFrom) and node.level == 0:
                 names = [node.module or ""]
             assert not any(n.split(".")[0] == "homeassistant" for n in names), path
+
+
+def test_account_order(tmp_path):
+    import sample
+    from loader import db
+
+    d = db.Database(str(tmp_path / "o.db"), "HUF", now=lambda: sample.NOW)
+    d.open()
+    ids = sample.build(d)
+    names = lambda: [a["name"] for a in d.call("bootstrap")["accounts"]]  # noqa: E731
+    assert names() == ["Euró számla", "Folyószámla", "Hitelkártya", "Készpénz", "Megtakarítás"]       # alapból névsor
+    d.call("account_order", {"ids": [ids["bank"], ids["cash"], ids["card"]]})
+    assert names() == ["Folyószámla", "Készpénz", "Hitelkártya", "Euró számla", "Megtakarítás"]       # a kimaradtak a végére
+    d.call("account_save", {"name": "Almás persely"})
+    assert names()[-1] == "Almás persely"                          # saját sorrendnél az új számla a végére kerül
+    for bad in ([ids["bank"], ids["bank"]], [ids["bank"], 9999]):
+        try:
+            d.call("account_order", {"ids": bad})
+            raise AssertionError("hibát vártunk")
+        except db.ValidationError:
+            pass
+    d.call("account_order", {"ids": []})
+    assert names() == ["Almás persely", "Euró számla", "Folyószámla", "Hitelkártya", "Készpénz", "Megtakarítás"]
+    assert d.call("health")["ok"]
+    d.close()

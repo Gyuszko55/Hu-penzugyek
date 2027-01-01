@@ -200,6 +200,7 @@ const STYLE = `
     overflow:hidden; text-overflow:ellipsis; display:block; font-variant-numeric:tabular-nums; }
   .tb.total.pos { color:var(--success-color, #43a047); }
   .tb.total.neg { color:var(--error-color, #db4437); }
+  .ib:disabled { opacity:.25; cursor:default; }
   .tb.on { color:var(--primary-color); background:color-mix(in srgb, var(--primary-color) 18%, transparent); }
   .bsheet { display:flex; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid var(--divider-color); }
   .bsheet.col { display:grid; gap:10px; }
@@ -663,6 +664,7 @@ class HuPenzugyekPanel extends HTMLElement {
     if (newDlg) newDlg.scrollTop = dlgScroll;
     const newScroll = this._content.querySelector(".page");
     if (newScroll && scrollTop) newScroll.scrollTop = scrollTop;
+    if (this._accSearch && this._view === "overview") this._accFilter();
     if (this._dlg && this._dlg.type === "tx") this._updateRemain();
   }
 
@@ -737,7 +739,7 @@ class HuPenzugyekPanel extends HTMLElement {
       limit = `<div class="bbar"><i class="${pct >= 90 ? "over" : pct >= 70 ? "warn" : "ok"}-bg" style="width:${pct}%"></i></div>
         <div class="s">Hitelkeret ${M(a.credit_limit)} · felhasznált ${M(used)} (${pct}%) · szabad ${M(a.credit_limit - used)}</div>`;
     }
-    return `<div class="row click" data-act="acc-open" data-id="${a.id}"><div class="grow">
+    return `<div class="row click" data-act="acc-open" data-id="${a.id}" data-accname="${esc(a.name.toLocaleLowerCase("hu"))}"><div class="grow">
         <div style="display:flex;gap:10px"><div class="grow"><div class="t">${esc(a.name)}</div><div class="s">${esc(sub)}</div></div>
           <div class="amt ${a.balance < 0 ? "neg" : ""}">${this._money(a.balance, a.currency)}</div></div>
         ${limit}</div></div>`;
@@ -753,8 +755,65 @@ class HuPenzugyekPanel extends HTMLElement {
     return "";
   }
 
+  // A Számlák fül alsó sávja: új számla, sorrend, keresés, jobbra a rendelkezésre álló pénz.
+  _accBar() {
+    const q = this._accSearch || "";
+    const bb = (cls, act, title, path) =>
+      `<button type="button" class="tb ${cls}" data-act="${act}" title="${title}" aria-label="${title}"><svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg></button>`;
+    const sheet = this._accPanel
+      ? `<div class="bsheet"><input type="search" id="acc-search" data-accsearch="1" value="${esc(q)}" placeholder="Keresés: számla neve" aria-label="Keresés a számlák között">
+          <button type="button" class="btn" data-act="acc-search-clear">Törlés</button></div>`
+      : "";
+    return `<div class="tbar">${sheet}<div class="bbtns">
+        ${bb("add", "acc-new", "Új számla", '<path d="M12 5v14M5 12h14"/>')}
+        ${bb("", "acc-sort", "Számlák sorrendje", '<path d="M7 4v16M7 4L4 7M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3"/>')}
+        ${bb(q || this._accPanel ? "on" : "", "acc-panel", q ? `Keresés: ${esc(q)}` : "Keresés", '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>')}
+        ${this._totalButton()}
+      </div></div>`;
+  }
+
+  // A keresés a már kirajzolt sorokat szűri (újrarajzolás nélkül, hogy gépelés közben megmaradjon a fókusz).
+  _accFilter() {
+    const q = (this._accSearch || "").trim().toLocaleLowerCase("hu");
+    let shown = 0;
+    this._content.querySelectorAll("[data-accname]").forEach((row) => {
+      const hit = !q || row.dataset.accname.includes(q);
+      row.hidden = !hit;
+      shown += hit ? 1 : 0;
+    });
+    const none = this._content.querySelector("#acc-none");
+    if (none) none.hidden = shown > 0 || !q;
+    this._content.querySelectorAll("[data-acchide]").forEach((x) => (x.hidden = Boolean(q)));
+  }
+
+  _openAccSort() {
+    this._dlg = { type: "accsort", order: this._boot.accounts.filter((a) => !a.archived).map((a) => a.id) };
+    this._render();
+  }
+
+  _dialogAccSort(d) {
+    const byId = Object.fromEntries(this._boot.accounts.map((a) => [a.id, a]));
+    const arrow = (id, dir, off, title, path) =>
+      `<button type="button" class="ib" data-act="acc-move" data-id="${id}" data-dir="${dir}" ${off ? "disabled" : ""} title="${title}" aria-label="${title}"><svg viewBox="0 0 24 24" aria-hidden="true" style="stroke-width:2">${path}</svg></button>`;
+    const rows = d.order
+      .map((id, i) => {
+        const a = byId[id];
+        return `<div class="row"><div class="grow"><div class="t">${esc(a.name)}</div><div class="s">${esc(ACC_TYPE[a.type] || "")} · ${this._money(a.balance, a.currency)}</div></div>
+          ${arrow(id, -1, i === 0, "Feljebb", '<path d="M12 19V5M5 12l7-7 7 7"/>')}
+          ${arrow(id, 1, i === d.order.length - 1, "Lejjebb", '<path d="M12 5v14M5 12l7 7 7-7"/>')}</div>`;
+      })
+      .join("");
+    return `<div class="overlay"><div class="dlg"><h2>Számlák sorrendje</h2>
+      <div class="s">A nyilakkal állítsd be a sorrendet. Ez érvényes a Számlák fülön és minden számlaválasztó listában.</div>
+      ${rows || `<div class="empty">Még nincs számla.</div>`}
+      <div class="actions"><button class="btn left" data-act="acc-sort-az" title="Vissza a névsor szerinti sorrendhez">Névsor</button>
+        <button class="btn" data-act="dlg-close">Mégse</button>
+        <button class="btn primary" data-act="acc-sort-save">Mentés</button></div></div></div>`;
+  }
+
   _viewOverview() {
     if (this._accOpen && this._boot.accounts.some((a) => a.id === Number(this._accOpen))) return this._viewAccount();
+    this._bar = this._accBar();
     const s = this._boot.summary;
     const due = s.due.length
       ? `<div class="card"><h2>Megerősítésre vár</h2>
@@ -774,17 +833,18 @@ class HuPenzugyekPanel extends HTMLElement {
           .map(
 (a) => this._accountRow(a))
           .join("") +
+        `<div class="empty" id="acc-none" hidden>Nincs ilyen nevű számla.</div>` +
         Object.entries(s.totals)
           .map(
             ([cur, v]) =>
-              `<div class="row sum"><div class="grow">Összesen (${esc(cur)})</div><div class="amt">${this._money(v, cur)}</div></div>`
+              `<div class="row sum" data-acchide="1"><div class="grow">Összesen (${esc(cur)})</div><div class="amt">${this._money(v, cur)}</div></div>`
           )
           .join("")
-      : `<div class="empty">Még nincs számla. Vegyél fel egyet a Törzsadatok fülön.</div>`;
+      : `<div class="empty">Még nincs számla. Az alsó sáv plusz gombjával vehetsz fel egyet.</div>`;
     const recent = (this._data.recent || []).map((tx) => this._txRow(tx)).join("");
     return `${due}
       ${this._rezsiHint()}
-      <div class="card"><h2>Számlák</h2>${accounts}${this._totalAll(s)}</div>
+      <div class="card"><h2>Számlák</h2>${accounts}<div data-acchide="1">${this._totalAll(s)}</div></div>
       ${this._trendCard()}
       <div class="card"><h2>Ez a hónap (${esc(s.currency)})</h2>
         <div class="row"><div class="grow">Kiadás</div><div class="amt neg">${this._money(s.month_expense)}</div></div>
@@ -2013,6 +2073,7 @@ class HuPenzugyekPanel extends HTMLElement {
     const d = this._dlg;
     if (d.type === "sched") return this._dialogSched(d);
     if (d.type === "bank") return this._dialogBank(d);
+    if (d.type === "accsort") return this._dialogAccSort(d);
     if (d.type === "html") {
       return `<div class="overlay"><div class="dlg"><h2>${esc(d.title)}</h2>${d.html}
         <div class="actions"><button class="btn primary" data-act="dlg-close">Bezár</button></div></div></div>`;
@@ -3265,6 +3326,11 @@ class HuPenzugyekPanel extends HTMLElement {
     if (!el || !el.dataset) return;
     const value = el.type === "checkbox" ? el.checked : el.value;
     const d = this._dlg;
+    if (el.dataset.accsearch) {
+      this._accSearch = value;
+      this._accFilter();
+      return;
+    }
     if (el.dataset.x && d && d.ext) {
       d.ext[el.dataset.x] = el.checked;
       return;
@@ -3376,6 +3442,40 @@ class HuPenzugyekPanel extends HTMLElement {
           const input = this._content.querySelector("#tx-search");
           if (input && input.focus) input.focus();
         }
+        break;
+      case "acc-new":
+        this._openMaster("accounts");
+        break;
+      case "acc-sort":
+        this._openAccSort();
+        break;
+      case "acc-move": {
+        const i = d.order.indexOf(id);
+        const j = i + Number(el.dataset.dir);
+        if (i >= 0 && j >= 0 && j < d.order.length) [d.order[i], d.order[j]] = [d.order[j], d.order[i]];
+        this._render();
+        break;
+      }
+      case "acc-sort-save":
+      case "acc-sort-az":
+        this._run(async () => {
+          await this._api("account_order", { ids: act === "acc-sort-az" ? [] : d.order });
+          this._dlg = null;
+          await this._load();
+        });
+        break;
+      case "acc-panel":
+        this._accPanel = !this._accPanel;
+        this._render();
+        if (this._accPanel) {
+          const input = this._content.querySelector("#acc-search");
+          if (input && input.focus) input.focus();
+        }
+        break;
+      case "acc-search-clear":
+        this._accSearch = "";
+        this._accPanel = false;
+        this._render();
         break;
       case "tx-search-clear":
       case "tx-filter-clear":

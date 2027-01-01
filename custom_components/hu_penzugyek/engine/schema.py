@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS accounts (
     archived INTEGER NOT NULL DEFAULT 0,
     currency TEXT NOT NULL DEFAULT '',
     credit_limit INTEGER NOT NULL DEFAULT 0,
-    info TEXT NOT NULL DEFAULT ''
+    info TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS partners (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

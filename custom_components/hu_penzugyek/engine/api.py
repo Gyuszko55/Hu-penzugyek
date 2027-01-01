@@ -35,6 +35,7 @@ READ_METHODS = {
 }
 WRITE_METHODS = {
     "account_save",
+    "account_order",
     "account_delete",
     "master_save",
     "master_delete",

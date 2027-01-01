@@ -3,7 +3,19 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.23.1 (kiadásjelölt)
+Verzió: 0.24.0 (kiadásjelölt)
+
+## Képernyőképek
+
+A képek kitalált mintaadatokkal készültek.
+
+| Számlák | Bizonylatok | Bizonylat több tételsorral |
+| --- | --- | --- |
+| <img src="docs/img/szamlak.png" width="250" alt="Számlák fül: egyenlegek, hitelkeret, alsó eszközsor"> | <img src="docs/img/bizonylatok.png" width="250" alt="Bizonylatlista futó egyenleggel"> | <img src="docs/img/bizonylat.png" width="250" alt="Megosztott bizonylat három tételsorral"> |
+
+| Kimutatás | Költségvetés és célok | Számla egyenleggrafikonja |
+| --- | --- | --- |
+| <img src="docs/img/kimutatas.png" width="250" alt="Cash flow és kategóriánkénti bontás"> | <img src="docs/img/koltsegvetes.png" width="250" alt="Havi keretek és megtakarítási célok"> | <img src="docs/img/grafikon.png" width="250" alt="Egy számla egyenlegének alakulása"> |
 
 ## Telepítés HACS-szel
 
@@ -87,6 +99,10 @@ törlöd, újra megjelenik. A Rezsikövetőben már kifizetett számlák itt nem
 - **Kategória kiválasztása fából:** a mezőben csak a kiválasztott szint neve áll (pl. „Áram (villany)”).
   Koppintásra a kategóriafa nyílik: a nyíl kibontja az alkategóriákat (Lakás → Rezsi → Áram), a névre
   koppintva az a szint lesz kiválasztva – főkategória is választható, és később tovább bontható.
+- **A Számlák fül alsó sávja:** plusz – új számla; nyilak – a számlák sorrendje (a beállított sorrend
+  minden számlaválasztó listában érvényes, a „Névsor" gomb visszaállítja az ábécérendet); nagyító –
+  keresés a számlák között; jobbra a rendelkezésre álló pénz összesen, rákoppintva pénznemenkénti
+  bontás az árfolyamokkal.
 - **Számla megnyitása – lista vagy grafikon:** a Számlák fülön egy számlára koppintva a számla ugyanott
   nyílik meg: felül az egyenlege, mellette két kerek gomb – bizonylatlista vagy egyenleggrafikon. A grafikon
   alatt az időszak választható (1 hét, 1 hó, 6 hó, 1 év, 5 év); a fejléc az időszak változását mutatja
@@ -333,7 +349,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.23.1)
+## Ismert korlátok (0.24.0)
 
 - **Kiadásjelölt.** A 0.16.0 óta készült részek gépi teszteken futnak (a számolás, a mentés, a
   visszaállítás, az importálás), de valódi Home Assistantban még nem lettek végigpróbálva. Az 1.0.0

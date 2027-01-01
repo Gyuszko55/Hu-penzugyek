@@ -63,6 +63,8 @@ class Core:
         for table, column, ddl in (
             ("accounts", "credit_limit", "INTEGER NOT NULL DEFAULT 0"),
             ("accounts", "info", "TEXT NOT NULL DEFAULT ''"),
+            # A számlák saját sorrendje (0 = nincs beállítva, névsor szerint).
+            ("accounts", "position", "INTEGER NOT NULL DEFAULT 0"),
             ("transactions", "time", "TEXT NOT NULL DEFAULT ''"),
             ("transactions", "status", "TEXT NOT NULL DEFAULT 'UR'"),
             ("transactions", "orig_currency", "TEXT NOT NULL DEFAULT ''"),

@@ -1,5 +1,14 @@
 # Változások
 
+## 0.24.0
+
+- **Számlák fül – alsó eszközsor** (mint a Bizonylatok fülön): új számla (plusz), a számlák
+  sorrendje (nyilakkal állítható, „Névsor" gombbal visszaállítható), keresés a számlák között,
+  jobbra a rendelkezésre álló pénz összesen – rákoppintva pénznemenkénti bontás az árfolyamokkal.
+- A beállított sorrend minden számlaválasztó listában érvényes; új számla a sor végére kerül.
+- Képernyőképek a README-ben (kitalált mintaadatokkal).
+- Adatbázisséma: 18 (a számlák sorrendje); frissítés előtt mentés készül.
+
 ## 0.23.1 – külső átvilágítás javításai
 
 - **Változásnapló:** a naplóbejegyzés a művelettel egy tranzakcióban készül. Eddig naplózási hiba

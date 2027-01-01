@@ -19,7 +19,7 @@ class Accounts:
         rows = self._q(
             """
             SELECT a.id, a.name, a.type, a.archived, a.opening_balance, a.currency,
-                a.credit_limit, a.info,
+                a.credit_limit, a.info, a.position,
                 (SELECT MAX(date) FROM transactions
                  WHERE account_id = a.id OR to_account_id = a.id) AS last_date,
                 a.opening_balance
@@ -27,7 +27,7 @@ class Accounts:
                             FROM transactions WHERE account_id = a.id), 0)
                 + COALESCE((SELECT SUM(COALESCE(to_amount, amount)) FROM transactions
                             WHERE kind = 'transfer' AND to_account_id = a.id), 0) AS balance
-            FROM accounts a ORDER BY a.archived, a.name COLLATE NOCASE
+            FROM accounts a ORDER BY a.archived, a.position, a.name COLLATE NOCASE
             """
         )
         return [
@@ -43,7 +43,7 @@ class Accounts:
                 "info": r["info"],
                 "last_date": r["last_date"],
             }
-            for r in sorted(rows, key=lambda r: (r["archived"], _sort_key(r["name"])))
+            for r in sorted(rows, key=lambda r: (r["archived"], r["position"], _sort_key(r["name"])))
         ]
 
     def _account_currency(self, account_id: int) -> str:
@@ -96,7 +96,27 @@ class Accounts:
             " credit_limit, info) VALUES (?,?,?,?,?,?,?)",
             args,
         )
+        # Ha már van saját sorrend, az új számla a végére kerül (különben névsor szerint áll be).
+        self._conn.execute(
+            "UPDATE accounts SET position = (SELECT CASE WHEN MAX(position) > 0 THEN MAX(position) + 1 ELSE 0 END FROM accounts)"
+            " WHERE id = ?",
+            (cur.lastrowid,),
+        )
         return {"id": cur.lastrowid}
+
+    def _account_order(self, ids: list[Any] | None = None) -> dict[str, Any]:
+        """A számlák saját sorrendje. Üres listával visszaáll a névsor."""
+        ids = [int(i) for i in (ids or [])]
+        if not ids:
+            self._conn.execute("UPDATE accounts SET position = 0")
+            return {"ok": True, "custom": False}
+        known = [a["id"] for a in self._accounts()]
+        if len(set(ids)) != len(ids) or not set(ids) <= set(known):
+            raise ValidationError("A sorrendben ismeretlen vagy ismétlődő számla szerepel.")
+        rest = [i for i in known if i not in set(ids)]  # a listából kimaradtak a végére, az eddigi sorrendjükben
+        for position, account_id in enumerate(ids + rest, start=1):
+            self._conn.execute("UPDATE accounts SET position = ? WHERE id = ?", (position, account_id))
+        return {"ok": True, "custom": True}
 
     def _account_delete(self, id: int) -> dict[str, Any]:
         used = self._one(
