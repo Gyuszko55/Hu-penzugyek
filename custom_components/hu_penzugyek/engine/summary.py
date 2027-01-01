@@ -69,7 +69,13 @@ class Summary:
             "month_income": _from_minor(sums.get("income")),
             "due": due,
             "due_count": len(due),
+            # Nettó vagyon: számlák + eszközök − kötelezettségek (None, ha hiányzik hozzá árfolyam).
+            "net_worth": self._summary_net_worth(today),
         }
+
+    def _summary_net_worth(self, today) -> float | None:
+        now = self._net_worth_on(today, {})
+        return None if now["missing_rates"] else now["net"]
 
     def _bootstrap(self) -> dict[str, Any]:
         return {

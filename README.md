@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.20.0 (kísérleti változat)
+Verzió: 0.21.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -213,6 +213,21 @@ mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
   napra számítanak. A Rezsikövető ki nem fizetett számlái is beleszámítanak, ha már ismert, melyik
   számláról szoktad fizetni őket (ez az első könyvelésükkor jegyződik meg).
 
+## Vagyon
+
+A Vagyon fülön a **nettó vagyon** látszik: a számlák egyenlege + az eszközök értéke − a kötelezettségek,
+a fő pénznemben, havi bontású grafikonnal (6 hónap, 1, 3 vagy 10 év).
+
+- **Eszközök** (ingatlan, jármű, befektetés, értéktárgy) és **kötelezettségek** (lakáshitel, kölcsön,
+  tartozás) külön listán, dátumozott értékelésekkel. Új értéket bármikor rögzíthetsz; a korábbiak
+  megmaradnak, ebből rajzolódik a múlt.
+- Az érték változása **nem bevétel és nem kiadás**: a számlákat és a havi kimutatásokat nem érinti.
+- A számlák egyenlege – a hitelkártya tartozása is – már a „Számlák összesen” sorban szerepel; a listákba
+  csak az kerüljön, ami nem számla, különben kétszer számolódna.
+- A múltbeli pontok az akkori egyenleggel, az akkor ismert értékeléssel és az akkori árfolyammal
+  számolnak. Ha egy pénznemhez nincs árfolyam, az abban lévő érték kimarad, és ezt a fül jelzi.
+- Új szenzor: `Nettó vagyon` (nem mutat értéket, ha hiányzik hozzá árfolyam).
+
 ## Banki kivonat importálása (CSV)
 
 A Törzsadatok fül „Banki kivonat importálása” kártyáján: válaszd ki a számlát, majd a bank vagy a Revolut
@@ -299,7 +314,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.20.0)
+## Ismert korlátok (0.21.0)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

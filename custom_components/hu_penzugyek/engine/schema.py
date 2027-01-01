@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -96,6 +96,22 @@ CREATE TABLE IF NOT EXISTS budget_categories (
     budget_id INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
     category_id INTEGER NOT NULL REFERENCES categories(id),
     PRIMARY KEY (budget_id, category_id)
+);
+CREATE TABLE IF NOT EXISTS wealth_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    side TEXT NOT NULL CHECK (side IN ('asset', 'liability')),
+    kind TEXT NOT NULL DEFAULT 'other',
+    currency TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    archived INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS wealth_values (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL REFERENCES wealth_items(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    value INTEGER NOT NULL,
+    UNIQUE (item_id, date)
 );
 CREATE TABLE IF NOT EXISTS import_batches (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

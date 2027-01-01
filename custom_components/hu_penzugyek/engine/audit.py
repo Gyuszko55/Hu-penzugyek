@@ -35,6 +35,10 @@ AUDITED: dict[str, tuple[str, str, str]] = {
     "budget_delete": ("budget", "delete", "Költségkeret törölve"),
     "goal_save": ("goal", "save", "Megtakarítási cél"),
     "goal_delete": ("goal", "delete", "Megtakarítási cél törölve"),
+    "wealth_save": ("wealth", "save", "Vagyontétel"),
+    "wealth_delete": ("wealth", "delete", "Vagyontétel törölve"),
+    "wealth_value_save": ("wealth", "value", "Vagyontétel értékelve"),
+    "wealth_value_delete": ("wealth", "value_delete", "Értékelés törölve"),
     "rate_save": ("rate", "save", "Árfolyam"),
     "rate_delete": ("rate", "delete", "Árfolyam törölve"),
     "setting_save": ("setting", "update", "Beállítás módosítva"),
@@ -43,7 +47,7 @@ AUDITED: dict[str, tuple[str, str, str]] = {
     "bank_undo": ("database", "undo", "Banki importálás visszavonva"),
     "backup_restore": ("database", "restore", "Visszaállítás mentésből"),
 }
-_TABLES = {"account": "accounts", "schedule": "schedules", "budget": "budgets", "rate": "rates", "goal": "goals"}
+_TABLES = {"account": "accounts", "schedule": "schedules", "budget": "budgets", "rate": "rates", "goal": "goals", "wealth": "wealth_items"}
 _MASTER_LABEL = {"partners": "Partner", "categories": "Kategória", "cost_centers": "Költséghely", "locations": "Hely"}
 _KIND = {"expense": "kiadás", "income": "bevétel", "transfer": "átvezetés"}
 _MONEY_FIELDS = ("amount", "opening_balance", "credit_limit", "to_amount", "orig_amount", "target", "saved")
@@ -53,7 +57,7 @@ class Audit:
     """A módosító műveletek naplózása ugyanabban az adatbázis-tranzakcióban, mint maga a művelet."""
 
     def _audit_id(self, method: str, params: dict[str, Any]) -> int | None:
-        for holder in (params, params.get("tx") or {}, params.get("schedule") or {}, params.get("budget") or {}, params.get("goal") or {}):
+        for holder in (params, params.get("tx") or {}, params.get("schedule") or {}, params.get("budget") or {}, params.get("goal") or {}, params.get("item") or {}):
             try:
                 if holder.get("id") not in (None, ""):
                     return int(holder["id"])
@@ -63,8 +67,8 @@ class Audit:
 
     def _audit_before(self, method: str, params: dict[str, Any]) -> dict[str, Any] | None:
         """A módosítás előtti állapot – ebből derül ki, mi változott, és ebből hozható vissza a törölt bizonylat."""
-        if method not in AUDITED:
-            return None
+        if method not in AUDITED or method in ("wealth_value_save", "wealth_value_delete"):
+            return None  # az értékelésnél az azonosító nem a vagyontételé
         entity = AUDITED[method][0]
         ident = self._audit_id(method, params)
         if ident is None:
@@ -131,10 +135,14 @@ class Audit:
                 label = f"{label} {'felvéve' if before is None else 'módosítva'}"
             if entity == "master":
                 label = label.replace("Törzsadat", _MASTER_LABEL.get(params.get("table"), "Törzsadat"))
-            source_data = params.get("schedule") or params.get("budget") or params.get("goal") or params
+            source_data = params.get("schedule") or params.get("budget") or params.get("goal") or params.get("item") or params
             name = (source_data.get("name") if isinstance(source_data, dict) else None) or (before or {}).get("name")
             if entity == "rate":
                 name = f"{params.get('currency') or (before or {}).get('currency', '')} {params.get('date') or (before or {}).get('date', '')}".strip()
+            if method == "wealth_value_save":
+                owner = self._one("SELECT name, currency FROM wealth_items WHERE id=?", (params.get("item_id"),))
+                name = f"{owner['name'] if owner else ''}: {params.get('value')} {owner['currency'] if owner else ''}".strip()
+                ident = params.get("item_id")
             if entity == "setting":
                 name = f"{params.get('key')} = {params.get('value')}"
             if entity == "database":

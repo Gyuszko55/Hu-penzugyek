@@ -49,6 +49,7 @@ const VIEWS = {
   sched: "Ütemezett",
   budget: "Költségvetés",
   reports: "Kimutatások",
+  wealth: "Vagyon",
   master: "Törzsadatok",
 };
 // A fülek ikonjai (a Financisto mintájára csak ikon látszik, a név a fejlécben és súgószövegként).
@@ -57,6 +58,7 @@ const ICONS = {
   tx: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   sched: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
   budget: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12l6 6"/>',
+  wealth: '<path d="M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6"/>',
   reports: '<path d="M3 20h19M6 20v-8M11 20V5M16 20v-6M21 20V9"/>',
   master: '<path d="M4 7h16M4 12h16M4 17h16"/>',
 };
@@ -77,6 +79,10 @@ const REZSI_WORDS = {
   tavho: ["tavho", "tavfutes"],
   hulladek: ["hulladek", "szemet", "szemetdij"],
   kozos: ["kozoskoltseg"],
+};
+const WEALTH_KIND = {
+  real_estate: "Ingatlan", vehicle: "Jármű", investment: "Befektetés", valuable: "Értéktárgy", other: "Egyéb",
+  mortgage: "Lakáshitel", loan: "Kölcsön", debt: "Tartozás",
 };
 // A számlagrafikon időszakai: felirat és hossz (nap vagy hónap).
 const ACC_PERIOD = {
@@ -434,6 +440,9 @@ class HuPenzugyekPanel extends HTMLElement {
         search: f.search || null,
         limit: this._txLimit + 1,
       });
+    } else if (this._view === "wealth") {
+      d.net = await this._api("net_worth", { months: this._wealthMonths || 12 });
+      d.wealth = await this._api("wealth_list");
     } else if (this._view === "budget") {
       // A keretek előrejelzése függ attól, mely ütemezéseket kezeli a Rezsikövető.
       await this._loadRezsi(true);
@@ -619,6 +628,7 @@ class HuPenzugyekPanel extends HTMLElement {
         tx: () => this._viewTx(),
         sched: () => this._viewSched(),
         budget: () => this._budgetCard(),
+        wealth: () => this._viewWealth(),
         reports: () => this._viewReports(),
         master: () => this._viewMaster(),
       }[this._view]();
@@ -867,6 +877,88 @@ class HuPenzugyekPanel extends HTMLElement {
       <div class="s">${esc(cf.from)} – ${esc(cf.until)}: a mai egyenleg és a még ki nem fizetett ütemezett tételek alapján. A lejárt tételek a mai napra számítanak.</div>
       ${warn}${rows || `<div class="empty">Ebben az időszakban nincs tervezett pénzmozgás.</div>`}
       ${idle && rows ? `<div class="s" style="margin-top:6px">${idle} számlán nincs tervezett mozgás.</div>` : ""}${unassigned}</div>`;
+  }
+
+  // ------------------------------------------------ vagyon
+  _viewWealth() {
+    const n = this._data.net;
+    const list = this._data.wealth;
+    if (!n || !list) return `<div class="card"><div class="empty">Betöltés…</div></div>`;
+    const M = (v) => this._money(v, n.currency);
+    const months = this._wealthMonths || 12;
+    const chips = [[6, "6 hó"], [12, "1 év"], [36, "3 év"], [120, "10 év"]]
+      .map(([m, label]) => `<button type="button" class="chip ${m === months ? "on" : ""}" data-act="w-months" data-m="${m}" aria-pressed="${m === months}">${label}</button>`)
+      .join("");
+    const up = n.change >= 0;
+    const first = n.history.length ? n.history[0].net : n.net;
+    const pct = first ? ` ${up ? "▲" : "▼"} ${this._fxText(Math.abs((n.change / Math.abs(first)) * 100), 2)}%` : "";
+    this._accBig = M(n.net);
+    this._accSub = `<span class="${up ? "pos" : "neg"}">${up ? "+" : "−"}${M(Math.abs(n.change))}${pct}</span> · ${chips ? ({ 6: "6 hó", 12: "1 év", 36: "3 év", 120: "10 év" })[months] : ""}`;
+    const chart = n.history.length > 1 ? this._accChart({ points: n.history.map((p) => ({ date: p.date, balance: p.net })), currency: n.currency, name: "Nettó vagyon", aria: "A nettó vagyon alakulása havonta" }, up, true) : "";
+    const missing = n.missing_rates.length
+      ? `<div class="row"><div class="grow warn">Hiányzik az árfolyam: ${esc(n.missing_rates.join(", "))} – az ebben lévő érték nincs beleszámolva. A Törzsadatok fülön vehető fel.</div></div>`
+      : "";
+    const side = (which, title, add, empty) => {
+      const items = list.filter((i) => i.side === which && !i.archived);
+      const rows = items
+        .map((i) => {
+          const V = (v) => this._money(v, i.currency);
+          // Eszköznél a növekedés jó, tartozásnál a csökkenés.
+          const good = which === "asset" ? i.change > 0 : i.change < 0;
+          const change = i.change ? ` · <span class="${good ? "pos" : "neg"}">${i.change > 0 ? "+" : "−"}${V(Math.abs(i.change))}</span> ${esc(i.previous_date)} óta` : "";
+          return `<div class="row click" data-act="w-edit" data-id="${i.id}"><div class="grow"><div class="t">${esc(i.name)}</div>
+            <div class="s">${esc(WEALTH_KIND[i.kind] || "")} · értékelve: ${esc(i.value_date || "–")}${change}</div></div>
+            <div class="amt ${which === "liability" ? "neg" : ""}">${which === "liability" ? "−" : ""}${V(i.value)}</div></div>`;
+        })
+        .join("");
+      return `<div class="card"><h2><span class="grow">${title}</span><button class="btn" data-act="w-new" data-side="${which}">${add}</button></h2>
+        ${rows || `<div class="empty">${empty}</div>`}</div>`;
+    };
+    return `<div class="card acc"><div class="s t">Nettó vagyon</div>
+        <div class="big ${n.net < 0 ? "neg" : ""}" id="acc-big">${this._accBig}</div><div class="s" id="acc-sub">${this._accSub}</div>
+        ${chart}<div class="chips">${chips}</div>
+        <div class="row"><div class="grow">Számlák összesen</div><div class="amt ${n.accounts < 0 ? "neg" : ""}">${M(n.accounts)}</div></div>
+        <div class="row"><div class="grow">Eszközök</div><div class="amt">+${M(n.assets)}</div></div>
+        <div class="row"><div class="grow">Kötelezettségek</div><div class="amt neg">−${M(n.liabilities)}</div></div>
+        <div class="row sum"><div class="grow">Nettó vagyon</div><div class="amt ${n.net < 0 ? "neg" : ""}">${M(n.net)}</div></div>${missing}
+        <div class="s" style="margin-top:6px">A számlák egyenlege – a hitelkártya tartozása is – már a „Számlák összesen” sorban van; az alábbi listákba csak az kerüljön, ami nem számla.
+          Az érték változása nem bevétel és nem kiadás.</div></div>
+      ${side("asset", "Eszközök", "+ Új eszköz", "Még nincs eszköz. Ide kerülhet az ingatlan, a jármű, a befektetés, az értéktárgy.")}
+      ${side("liability", "Kötelezettségek", "+ Új tartozás", "Még nincs kötelezettség. Ide kerülhet a lakáshitel, a személyi kölcsön, a tartozás.")}`;
+  }
+
+  _openWealth(item, side) {
+    const i = item || { side };
+    const kinds = i.side === "asset" ? ["real_estate", "vehicle", "investment", "valuable", "other"] : ["mortgage", "loan", "debt", "other"];
+    const what = i.side === "asset" ? "érték" : "fennálló tartozás";
+    const history = (i.history || []).map((h) => `${h.date}: ${this._money(h.value, i.currency)}`).join("\n");
+    this._dlg = {
+      type: "simple",
+      title: i.id ? `${i.name}` : i.side === "asset" ? "Új eszköz" : "Új kötelezettség",
+      text: i.id ? `Eddigi értékelések:\n${history}` : "",
+      v: { name: i.name || "", kind: i.kind || kinds[0], currency: i.currency || this._currency, value: "", value_date: this._boot.summary.today, note: i.note || "" },
+      fields: [
+        { key: "name", label: "Megnevezés", type: "text" },
+        { key: "kind", label: "Típus", type: "select", options: kinds.map((k) => `<option value="${k}" ${k === (i.kind || kinds[0]) ? "selected" : ""}>${WEALTH_KIND[k]}</option>`).join("") },
+        { key: "currency", label: "Pénznem", type: "text" },
+        { key: "value", label: i.id ? `Új ${what} (üresen hagyva nem változik)` : `Jelenlegi ${what}`, type: "money" },
+        { key: "value_date", label: "Az értékelés napja", type: "date" },
+        { key: "note", label: "Megjegyzés", type: "text" },
+      ],
+      onSave: async (v) => {
+        await this._api("wealth_save", {
+          item: { id: i.id || null, name: v.name, side: i.side, kind: v.kind, currency: v.currency, note: v.note,
+                  value: v.value === "" ? null : num(v.value), value_date: v.value_date || null },
+        });
+      },
+      onDelete: i.id
+        ? async () => {
+            await this._api("wealth_delete", { id: i.id });
+          }
+        : null,
+      deleteText: "A tétel és minden értékelése törlődik.",
+    };
+    this._render();
   }
 
   // Megtakarítási célok: célösszeg, hol tart, és havonta mennyit kell félretenni a határidőig.
@@ -1309,7 +1401,7 @@ class HuPenzugyekPanel extends HTMLElement {
   }
 
   // Egyenleggörbe: lépcsős vonal (az egyenleg két mozgás között nem változik), alatta halvány kitöltés.
-  _accChart(hist, up) {
+  _accChart(hist, up, straight) {
     const pts = hist.points;
     const W = 600;
     const H = 300;
@@ -1330,19 +1422,25 @@ class HuPenzugyekPanel extends HTMLElement {
     const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
     const xy = pts.map((p) => ({ x: x(p.date), y: y(p.balance), p }));
     let line = `M${xy[0].x.toFixed(1)} ${xy[0].y.toFixed(1)}`;
-    for (let i = 1; i < xy.length; i += 1) line += ` H${xy[i].x.toFixed(1)} V${xy[i].y.toFixed(1)}`;
+    // Az egyenleg lépcsős (két mozgás között nem változik); a havi pillanatképeket egyenes köti össze.
+    for (let i = 1; i < xy.length; i += 1) line += straight ? ` L${xy[i].x.toFixed(1)} ${xy[i].y.toFixed(1)}` : ` H${xy[i].x.toFixed(1)} V${xy[i].y.toFixed(1)}`;
     const end = xy[xy.length - 1];
     const area = `${line} V${H} H${xy[0].x.toFixed(1)} Z`;
     const color = up ? "var(--success-color, #43a047)" : "var(--error-color, #db4437)";
     const grid = [0.25, 0.5, 0.75].map((k) => `<line class="cgrid" x1="0" x2="${W - padR}" y1="${(padT + k * (H - padT - padB)).toFixed(1)}" y2="${(padT + k * (H - padT - padB)).toFixed(1)}"/>`).join("");
-    const lab = (v, yy) => `<text class="clab" x="${W - padR + 8}" y="${Math.min(H - 4, Math.max(12, yy + 4)).toFixed(1)}">${esc(this._money(Math.round(v), hist.currency))}</text>`;
+    // A tengelyfelirat helye szűk: tízmillió felett milliókban írjuk (36,58 M Ft).
+    const short = (v) => {
+      const full = this._money(Math.round(v), hist.currency);
+      return Math.abs(v) < 1e7 ? full : `${this._fxText(v / 1e6, 2)} M ${full.replace(/^[\d\s.,\u00a0\u202f−-]+/, "").trim() || hist.currency}`;
+    };
+    const lab = (v, yy) => `<text class="clab" x="${W - padR + 8}" y="${Math.min(H - 4, Math.max(12, yy + 4)).toFixed(1)}">${esc(short(v))}</text>`;
     const yHi = y(hi);
     const yLo = y(lo);
     const labels = [lab(hi, yHi), lab(lo, yLo)];
     if (Math.abs(end.y - yHi) > 26 && Math.abs(end.y - yLo) > 26) labels.push(lab(end.p.balance, end.y));
     // A hüvelykujj alatt a legközelebbi nap egyenlege jelenik meg a nagy számban.
-    this._accGeo = { W, xy, currency: hist.currency };
-    return `<svg class="accsvg" data-chart="acc" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(hist.name)} egyenlege, ${ACC_PERIOD[this._accPeriod].label}">
+    this._accGeo = { W, xy, currency: hist.currency, straight: Boolean(straight) };
+    return `<svg class="accsvg" data-chart="acc" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(hist.aria || `${hist.name} egyenlege, ${ACC_PERIOD[this._accPeriod].label}`)}">
       <defs><linearGradient id="accfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
       ${grid}
       <line class="cstart" x1="0" x2="${W - padR}" y1="${xy[0].y.toFixed(1)}" y2="${xy[0].y.toFixed(1)}"/>
@@ -1378,7 +1476,7 @@ class HuPenzugyekPanel extends HTMLElement {
     for (const q of g.xy) if (q.x <= px) hit = q;
     const cx = Math.min(Math.max(px, 0), end.x);
     big.textContent = this._money(hit.p.balance, g.currency);
-    sub.textContent = `${this._fmtDate(hit.p.date)} óta`;
+    sub.textContent = g.straight ? this._fmtDate(hit.p.date) : `${this._fmtDate(hit.p.date)} óta`;
     cross.setAttribute("visibility", "visible");
     cross.setAttribute("x1", cx);
     cross.setAttribute("x2", cx);
@@ -3310,6 +3408,16 @@ class HuPenzugyekPanel extends HTMLElement {
           },
         };
         this._render();
+        break;
+      case "w-new":
+        this._openWealth(null, el.dataset.side === "liability" ? "liability" : "asset");
+        break;
+      case "w-edit":
+        this._openWealth((this._data.wealth || []).find((x) => x.id === id));
+        break;
+      case "w-months":
+        this._wealthMonths = Number(el.dataset.m) || 12;
+        this._run(() => this._load());
         break;
       case "g-new":
         this._openGoal();

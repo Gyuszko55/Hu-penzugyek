@@ -27,13 +27,14 @@ from .engine.safety import Safety
 from .engine.schedules import Schedules
 from .engine.summary import Summary
 from .engine.transactions import Transactions
+from .engine.wealth import Wealth
 from .engine.common import _from_minor, _to_minor
 from .engine.schema import SCHEMA_VERSION
 
 __all__ = ["API_METHODS", "READ_METHODS", "SCHEMA_VERSION", "WRITE_METHODS", "Database", "ValidationError"]
 
 
-class Database(Audit, Safety, Goals, Cashflow, BankImport, Accounts, Masters, Transactions, Schedules, Reports, Budgets, Summary, Rates, Rezsi, Financisto, Core):
+class Database(Audit, Safety, Goals, Cashflow, BankImport, Wealth, Accounts, Masters, Transactions, Schedules, Reports, Budgets, Summary, Rates, Rezsi, Financisto, Core):
     """Egyetlen SQLite fájl köré épített, szálbiztos adatréteg.
 
     A műveletek területenként külön modulban vannak (`engine/`); ez az osztály fogja össze őket.

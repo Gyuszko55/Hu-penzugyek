@@ -27,6 +27,7 @@ async def async_setup_entry(
             SummarySensor(
                 coordinator, entry, currency, "total_all", "Összes egyenleg átszámítva", "mdi:sigma"
             ),
+            SummarySensor(coordinator, entry, currency, "net_worth", "Nettó vagyon", "mdi:scale-balance"),
             SummarySensor(
                 coordinator, entry, currency, "month_expense", "Havi kiadás", "mdi:cash-minus"
             ),

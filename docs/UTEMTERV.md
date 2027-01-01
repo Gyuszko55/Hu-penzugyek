@@ -20,8 +20,8 @@ Alapelvek:
 | 0.18.0 | Változásnapló (mikor, mit, honnan módosítottak vagy töröltek), törölt bizonylat visszahozása; Home Assistant-események bizonylatokról és keretátlépésről | kész |
 | 0.19.0 | Költségvetés: áthozott maradvány, megtakarítási célok; cash-flow előrejelzés számlánként, hiányjelzéssel | kész |
 | 0.20.0 | Banki CSV-importálás: formátumfelismerés, előnézet, duplikációszűrés, partnerfelismerés, visszavonás (külön szabályszerkesztő még nincs) | kész |
-| 0.21.0 | Vagyon: eszközök, kötelezettségek, nettó vagyon | következik |
-| 0.22.0 | Dokumentumok csatolása bizonylathoz | tervezett |
+| 0.21.0 | Vagyon: eszközök, kötelezettségek, dátumozott értékelések, nettó vagyon havi alakulása, szenzor | kész |
+| 0.22.0 | Dokumentumok csatolása bizonylathoz | következik |
 | 1.0.0 | Stabil, dokumentált kiadás | tervezett |
 
 ## Tudatos döntések, eltérések az eredeti javaslattól
@@ -30,10 +30,10 @@ Alapelvek:
   minden pénznem századrészben tárolódik. Nulla tizedesű pénznemek (pl. JPY) külön kezelése nem készült el.
 - **Nincs WAL mód.** A hagyományos naplózással az adatbázis egyetlen fájl, amit a Home Assistant saját
   mentése is következetesen visz el.
-- **Kettős könyvelési tábla (`postings`) egyelőre nincs.** Az egyenleg ma egyetlen forrásból, a
-  bizonylatokból számolódik, és teszt ellenőrzi, hogy egyenleg = nyitó + mozgások. Második nyilvántartás
-  bevezetése csak akkor éri meg, ha a vagyonmodul (0.21.0) valóban igényli; addig két forrás csak
-  eltérési kockázatot hozna.
+- **Kettős könyvelési tábla (`postings`) nincs.** Az egyenleg egyetlen forrásból, a bizonylatokból
+  számolódik, és teszt ellenőrzi, hogy egyenleg = nyitó + mozgások. A vagyonmodul (0.21.0) sem igényelte:
+  az eszközök és kötelezettségek értéke külön, dátumozott értékelésként tárolódik, mert az értékváltozás
+  nem pénzmozgás. Második nyilvántartás csak eltérési kockázatot hozna.
 - **Törlés helyett sztornó nem kötelező.** Személyes nyilvántartásban a hibás bizonylat javítása és
   törlése megmarad; a visszakövethetőséget a változásnapló adja majd (0.18.0).
 - **A megjelenített összegek lebegőpontos számok** (a felület felé), de számolás és tárolás csak egész
