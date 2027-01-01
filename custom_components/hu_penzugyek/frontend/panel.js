@@ -287,6 +287,7 @@ const STYLE = `
   .ok-bg { background:var(--success-color, #43a047); }
   .warn-bg { background:var(--warning-color, #ffa600); }
   .over-bg { background:var(--error-color, #db4437); }
+  .prog-bg { background:var(--primary-color); }
   .checks { max-height:240px; overflow:auto; border:1px solid var(--divider-color); border-radius:8px; padding:8px; display:grid; gap:8px; }
   .st { border-left:4px solid transparent; padding-left:8px; }
   .st-UR { border-left-color:var(--divider-color); }
@@ -439,12 +440,22 @@ class HuPenzugyekPanel extends HTMLElement {
       if (this._budgetMonth && this._budgetMonth !== this._boot.summary.today.slice(0, 7)) {
         d.budgets = await this._api("budget_list", { month: this._budgetMonth });
       }
+      d.goals = await this._api("goal_list");
     } else if (this._view === "sched") {
       const until = new Date();
       until.setDate(until.getDate() + HORIZON_DAYS);
       await this._loadRezsi();
       d.sched = await this._api("schedule_list");
       d.forecast = await this._api("forecast", { until: iso(until) });
+      // Cash-flow: a saját ütemezések mellett a Rezsikövető fizetendői is, ha ismert, melyik számláról mennek.
+      const links = (this._rezsi && this._rezsi.links) || {};
+      const extra = ((this._rezsi && this._rezsi.items) || []).map((it) => ({
+        date: it.due,
+        amount: it.amount,
+        name: it.name,
+        account_id: (links[it.linkKey || `${it.entry_id}:${it.sid}`] || {}).account_id || null,
+      }));
+      d.cashflow = await this._api("cashflow", { days: this._cfDays || 90, extra });
     } else if (this._view === "master") {
       await this._loadRezsi(true);
       d.backups = (await this._api("backup_list")).items;
@@ -767,7 +778,12 @@ class HuPenzugyekPanel extends HTMLElement {
     const list = this._budgetList().filter((b) => !b.archived);
     const rows = list
       .map((b) => {
-        const pct = Math.max(0, Math.min(100, Math.round((b.spent / b.amount) * 100)));
+        // Átvitellel a hónapban elkölthető összeg a havi keret és az áthozott maradvány együtt.
+        const limit = b.rollover ? b.available : b.amount;
+        const pct = limit > 0 ? Math.max(0, Math.min(100, Math.round((b.spent / limit) * 100))) : 100;
+        const carry = !b.rollover
+          ? ""
+          : `<div class="s">Havi keret ${M(b.amount)} · áthozva: <span class="${b.carried < 0 ? "neg" : "pos"}">${b.carried > 0 ? "+" : b.carried < 0 ? "−" : ""}${M(Math.abs(b.carried))}</span></div>`;
         const note =
           b.status === "over"
             ? "Túllépve"
@@ -778,11 +794,11 @@ class HuPenzugyekPanel extends HTMLElement {
                 : "Kereten belül";
         const scope = b.cost_centers.length ? ` · csak: ${b.cost_centers.join(", ")}` : "";
         return `<div class="row click" data-act="b-edit" data-id="${b.id}"><div class="grow">
-          <div style="display:flex;gap:10px"><div class="grow t">${esc(b.name)}</div><div class="amt">${M(b.amount)}</div></div>
+          <div style="display:flex;gap:10px"><div class="grow t">${esc(b.name)}</div><div class="amt">${M(limit)}</div></div>
           <div style="display:flex;gap:10px"><div class="grow s t">${esc(b.categories.map((c) => c.split(" › ").pop()).join(", ") + scope)}</div>
             <div class="amt" style="font-size:13.5px"><span class="neg">${b.spent ? "−" : ""}${M(b.spent)}</span> | <span class="${b.remaining < 0 ? "neg" : "pos"}">${M(b.remaining)}</span></div></div>
           <div class="bbar"><i class="${b.status}-bg" style="width:${pct}%"></i></div>
-          <div class="s">${note}</div></div></div>`;
+          ${carry}<div class="s">${note}</div></div></div>`;
       })
       .join("");
     const spent = list.reduce((a, b) => a + b.spent, 0);
@@ -798,7 +814,114 @@ class HuPenzugyekPanel extends HTMLElement {
         <div class="grow" style="text-align:center;font-weight:500">${esc(label)}${current ? " (ez a hónap)" : ""}</div>
         <button class="btn" data-act="b-month" data-step="1" title="Következő hónap">›</button>
       </div>
-      ${rows || `<div class="empty">Még nincs költségkeret. Kategóriánként adhatsz meg havi keretet.</div>`}${total}</div>`;
+      ${rows || `<div class="empty">Még nincs költségkeret. Kategóriánként adhatsz meg havi keretet.</div>`}${total}</div>${this._goalsCard()}`;
+  }
+
+  // Cash-flow: számlánként a várható egyenleg, a legalacsonyabb pont és a hiány jelzése.
+  _cashflowCard() {
+    const cf = this._data.cashflow;
+    if (!cf) return "";
+    const days = this._cfDays || 90;
+    const chips = [30, 90, 180]
+      .map((n) => `<button type="button" class="chip ${n === days ? "on" : ""}" data-act="cf-days" data-d="${n}" aria-pressed="${n === days}">${n} nap</button>`)
+      .join("");
+    const spark = (a) => {
+      const W = 120;
+      const H = 30;
+      const t = (day) => new Date(`${day}T12:00:00`).getTime();
+      const t0 = t(cf.from);
+      const t1 = t(cf.until);
+      const vals = a.points.map((p) => p.balance);
+      const lo = Math.min(...vals, 0);
+      const hi = Math.max(...vals, 0);
+      const y = (v) => (hi === lo ? H / 2 : 2 + (1 - (v - lo) / (hi - lo)) * (H - 4));
+      const x = (day) => ((t(day) - t0) / (t1 - t0 || 1)) * W;
+      let path = `M0 ${y(a.points[0].balance).toFixed(1)}`;
+      a.points.slice(1).forEach((p) => {
+        path += ` H${x(p.date).toFixed(1)} V${y(p.balance).toFixed(1)}`;
+      });
+      const zero = lo < 0 && hi > 0 ? `<line x1="0" x2="${W}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="var(--divider-color)" stroke-dasharray="2 3"/>` : "";
+      return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${zero}<path d="${path}" fill="none" stroke="${a.shortfall ? "var(--error-color, #db4437)" : "var(--primary-color)"}" stroke-width="2"/></svg>`;
+    };
+    const active = cf.accounts.filter((a) => a.moves > 0);
+    const rows = active
+      .map((a) => {
+        const M = (v) => this._money(v, a.currency);
+        const low = a.lowest < a.balance ? `legalacsonyabb: <span class="${a.lowest < 0 ? "neg" : ""}">${M(a.lowest)}</span> (${esc(a.lowest_date)}${a.lowest_cause ? `, ${esc(a.lowest_cause)}` : ""})` : "nem csökken a mai szint alá";
+        return `<div class="row"><div class="grow"><div class="t"><b>${esc(a.name)}</b></div>
+            ${a.shortfall ? `<div class="s neg">Hiány várható</div>` : ""}
+            <div class="s">${M(a.balance)} → <span class="${a.end < 0 ? "neg" : ""}">${M(a.end)}</span> (${a.change >= 0 ? "+" : "−"}${M(Math.abs(a.change))})</div>
+            <div class="s">${low}</div></div>${spark(a)}</div>`;
+      })
+      .join("");
+    const warn = cf.shortfalls.length
+      ? `<div class="row"><div class="grow neg"><b>Figyelem:</b> a tervezett tételek alapján nem lesz elég fedezet ezen: ${esc(cf.shortfalls.join(", "))}.</div></div>`
+      : "";
+    const idle = cf.accounts.length - active.length;
+    const unassigned = cf.unassigned
+      ? `<div class="s" style="margin-top:6px">A Rezsikövető ${this._money(cf.unassigned, this._currency)} összegű fizetendőjénél még nem ismert, melyik számláról megy – ezek itt nem szerepelnek.</div>`
+      : "";
+    return `<div class="card"><h2 class="grow">Várható egyenlegek</h2>
+      <div class="chips" style="justify-content:flex-start;margin:0 0 6px">${chips}</div>
+      <div class="s">${esc(cf.from)} – ${esc(cf.until)}: a mai egyenleg és a még ki nem fizetett ütemezett tételek alapján. A lejárt tételek a mai napra számítanak.</div>
+      ${warn}${rows || `<div class="empty">Ebben az időszakban nincs tervezett pénzmozgás.</div>`}
+      ${idle && rows ? `<div class="s" style="margin-top:6px">${idle} számlán nincs tervezett mozgás.</div>` : ""}${unassigned}</div>`;
+  }
+
+  // Megtakarítási célok: célösszeg, hol tart, és havonta mennyit kell félretenni a határidőig.
+  _goalsCard() {
+    const list = (this._data.goals || []).filter((g) => !g.archived);
+    const rows = list
+      .map((g) => {
+        const M = (v) => this._money(v, g.currency);
+        const state = g.done ? "ok" : g.overdue ? "over" : "prog";
+        const plan = g.done
+          ? "Elérted a célt."
+          : g.overdue
+            ? `A határidő (${esc(g.target_date)}) elmúlt – még ${M(g.remaining)} hiányzik.`
+            : g.target_date
+              ? `${esc(g.target_date)}-ig havonta kb. ${M(g.monthly_needed)} kell (még ${g.months_left} hónap).`
+              : `Még ${M(g.remaining)} hiányzik.`;
+        return `<div class="row click" data-act="g-edit" data-id="${g.id}"><div class="grow">
+          <div style="display:flex;gap:10px"><div class="grow t">${esc(g.name)}</div><div class="amt">${M(g.target)}</div></div>
+          <div style="display:flex;gap:10px"><div class="grow s t">${g.account_name ? `Számla: ${esc(g.account_name)}` : "Kézzel vezetve"}</div>
+            <div class="amt" style="font-size:13.5px"><span class="pos">${M(g.current)}</span> · ${g.percent}%</div></div>
+          <div class="bbar"><i class="${state}-bg" style="width:${g.percent}%"></i></div>
+          <div class="s">${plan}</div></div></div>`;
+      })
+      .join("");
+    return `<div class="card"><h2><span class="grow">Megtakarítási célok</span>
+      <button class="btn" data-act="g-new">+ Új cél</button></h2>
+      ${rows || `<div class="empty">Még nincs cél. Megadhatsz célösszeget és határidőt, számlához kötve vagy kézzel vezetve.</div>`}</div>`;
+  }
+
+  _openGoal(goal) {
+    const g = goal || {};
+    this._dlg = {
+      type: "simple",
+      title: g.id ? "Megtakarítási cél szerkesztése" : "Új megtakarítási cél",
+      v: { name: g.name || "", target: g.target ? String(g.target).replace(".", ",") : "", account_id: g.account_id || "", saved: g.saved ? String(g.saved).replace(".", ",") : "", target_date: g.target_date || "", note: g.note || "" },
+      fields: [
+        { key: "name", label: "Megnevezés", type: "text" },
+        { key: "target", label: "Célösszeg", type: "money" },
+        { key: "account_id", label: "Hol gyűlik? (a számla egyenlege számít megtakarításnak)", type: "select", options: this._options(this._boot.accounts, g.account_id, "Nincs számlához kötve – kézzel vezetem") },
+        { key: "saved", label: "Eddig összegyűlt (csak ha nincs számlához kötve)", type: "money" },
+        { key: "target_date", label: "Határidő (nem kötelező)", type: "date" },
+        { key: "note", label: "Megjegyzés", type: "text" },
+      ],
+      onSave: async (v) => {
+        await this._api("goal_save", {
+          goal: { id: g.id || null, name: v.name, target: num(v.target), account_id: idOrNull(v.account_id), saved: v.account_id ? 0 : num(v.saved), target_date: v.target_date || "", note: v.note },
+        });
+      },
+      onDelete: g.id
+        ? async () => {
+            await this._api("goal_delete", { id: g.id });
+          }
+        : null,
+      deleteText: "A cél törlődik; a számlák és a bizonylatok megmaradnak.",
+    };
+    this._render();
   }
 
   _openBudget(budget) {
@@ -806,7 +929,7 @@ class HuPenzugyekPanel extends HTMLElement {
     this._dlg = {
       type: "simple",
       title: b.id ? "Költségkeret szerkesztése" : "Új költségkeret",
-      v: { name: b.name || "", amount: b.amount ? String(b.amount) : "", category_ids: [...(b.category_ids || [])], cost_center_ids: [...(b.cost_center_ids || [])] },
+      v: { name: b.name || "", amount: b.amount ? String(b.amount) : "", category_ids: [...(b.category_ids || [])], cost_center_ids: [...(b.cost_center_ids || [])], rollover: Boolean(b.rollover) },
       fields: [
         { key: "name", label: "Megnevezés", type: "text" },
         { key: "amount", label: `Havi keret (${this._currency})`, type: "money" },
@@ -822,6 +945,7 @@ class HuPenzugyekPanel extends HTMLElement {
           type: "checks",
           items: this._boot.cost_centers.filter((c) => !c.archived || (b.cost_center_ids || []).includes(c.id)),
         },
+        { key: "rollover", label: "A hó végi maradék (vagy túlköltés) átmegy a következő hónapra", type: "checkbox" },
       ],
       onSave: async (v) => {
         await this._api("budget_save", {
@@ -831,6 +955,7 @@ class HuPenzugyekPanel extends HTMLElement {
             amount: num(v.amount),
             category_ids: v.category_ids,
             cost_center_ids: v.cost_center_ids,
+            rollover: Boolean(v.rollover),
           },
         });
       },
@@ -1211,8 +1336,9 @@ class HuPenzugyekPanel extends HTMLElement {
       forecast = `<div class="card"><h2>Előrejelzés ${esc(fc.until)}-ig</h2>
         <div class="s">Tervezett kiadás ${this._money(fc.planned_expense, fc.currency)} · tervezett bevétel ${this._money(fc.planned_income, fc.currency)}.
           A tervezett tételek csak itt látszanak, az egyenlegben nem.</div>
-        <div class="scroll"><table><tr><th>Számla</th><th>Jelenlegi</th><th>Várható</th></tr>${accounts}</table></div>
+        ${this._data.cashflow ? "" : `<div class="scroll"><table><tr><th>Számla</th><th>Jelenlegi</th><th>Várható</th></tr>${accounts}</table></div>`}
         ${items || `<div class="empty">Nincs tervezett tétel ebben az időszakban.</div>`}</div>`;
+      forecast = this._cashflowCard() + forecast;
     }
     const hidden = counted.length - soon.length;
     const toggle = hidden
@@ -3014,6 +3140,16 @@ class HuPenzugyekPanel extends HTMLElement {
           },
         };
         this._render();
+        break;
+      case "g-new":
+        this._openGoal();
+        break;
+      case "g-edit":
+        this._openGoal((this._data.goals || []).find((x) => x.id === id));
+        break;
+      case "cf-days":
+        this._cfDays = Number(el.dataset.d) || 90;
+        this._run(() => this._load());
         break;
       case "b-new":
         this._openBudget();

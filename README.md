@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.18.0 (kísérleti változat)
+Verzió: 0.19.0 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -199,6 +199,20 @@ mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 - **Újabb adatbázis:** ha az adatbázist újabb verzió készítette, mint a telepített integráció, az
   integráció nem nyitja meg (és nem módosítja), hanem frissítést kér.
 
+## Tervezés
+
+- **Áthozott keretmaradvány:** egy költségkeretnél bekapcsolható, hogy a hó végi maradék – vagy a
+  túlköltés – átmenjen a következő hónapra. A bekapcsolás hónapjától számít; a kártyán a havi keret és az
+  áthozott összeg külön látszik, a sáv és az állapot a kettő összegéhez mér.
+- **Megtakarítási célok** (Költségvetés fül): célösszeg és nem kötelező határidő. A cél köthető egy
+  számlához (ekkor a számla egyenlege a megtakarítás), vagy kézzel vezethető. Határidővel megmutatja,
+  havonta mennyit kell félretenni.
+- **Várható egyenlegek** (Ütemezett fül): számlánként a mai egyenlegből és a még ki nem fizetett
+  ütemezett tételekből számolt egyenleg 30, 90 vagy 180 napra, a legalacsonyabb ponttal és annak okával.
+  Figyelmeztet, ha egy számlán nem lesz fedezet (hitelkártyánál a hitelkeretig). A lejárt tételek a mai
+  napra számítanak. A Rezsikövető ki nem fizetett számlái is beleszámítanak, ha már ismert, melyik
+  számláról szoktad fizetni őket (ez az első könyvelésükkor jegyződik meg).
+
 ## Változásnapló és események
 
 - **Változásnapló:** minden rögzítés, módosítás és törlés bekerül (mikor, mi, honnan: panel vagy
@@ -260,7 +274,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel.
 
-## Ismert korlátok (0.18.0)
+## Ismert korlátok (0.19.0)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

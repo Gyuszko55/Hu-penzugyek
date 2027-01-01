@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import calendar
 import json
+from datetime import date
 from typing import Any
 
 from ..core.exceptions import ValidationError
 from .common import (
     _CONVERT,
     _REPORT_FROM,
+    _add_months,
     _from_minor,
     _opt_int,
     _parse_date,
@@ -73,20 +75,19 @@ class Budgets:
                     (bud["id"],),
                 )
             ]
-            cc_where = f" AND l.cost_center_id IN ({','.join('?' * len(cc_ids))})" if cc_ids else ""
-            spent = adhoc = 0
-            if covered:
-                marks = ",".join("?" * len(covered))
-                for r in self._q(
-                    f"SELECT t.schedule_id IS NOT NULL AS scheduled, SUM({_CONVERT}) AS total"
-                    f" {_REPORT_FROM} WHERE t.kind = 'expense' AND t.date >= ? AND t.date <= ?"
-                    f" AND l.category_id IN ({marks}){cc_where} GROUP BY scheduled",
-                    [self._currency, first.isoformat(), last.isoformat(), *covered, *cc_ids],
-                ):
-                    total = round(r["total"] or 0)
-                    spent += total
-                    if not r["scheduled"]:
-                        adhoc += total
+            spent, adhoc = self._budget_spent(covered, cc_ids, first, last)
+            # Áthozott maradvány: a kezdő hónaptól az előző hónapig a keret és a költés különbsége
+            # (túlköltés esetén negatív, tehát a következő hónap keretét csökkenti).
+            carried = 0
+            start = bud["rollover_from"] if bud["rollover"] else ""
+            if start and start < first.strftime("%Y-%m"):
+                cursor = _parse_date(f"{start}-01", "hónap")
+                for _ in range(120):
+                    if cursor >= first:
+                        break
+                    month_last = cursor.replace(day=calendar.monthrange(cursor.year, cursor.month)[1])
+                    carried += bud["amount"] - self._budget_spent(covered, cc_ids, cursor, month_last)[0]
+                    cursor = _add_months(cursor, 1, 1)
             planned = round(
                 sum(
                     amt
@@ -96,13 +97,17 @@ class Budgets:
             )
             pace = round(adhoc / elapsed * (days - elapsed)) if is_current and elapsed else 0
             projected = spent + planned + max(pace, 0)
-            limit = bud["amount"]
+            limit = bud["amount"] + carried
             status = "over" if spent > limit else "warn" if projected > limit else "ok"
             out.append(
                 {
                     "id": bud["id"],
                     "name": bud["name"],
-                    "amount": _from_minor(limit),
+                    "amount": _from_minor(bud["amount"]),
+                    "rollover": bool(bud["rollover"]),
+                    "rollover_from": bud["rollover_from"],
+                    "carried": _from_minor(carried),
+                    "available": _from_minor(limit),
                     "archived": bool(bud["archived"]),
                     "category_ids": cat_ids,
                     "categories": [info[c]["path"] for c in cat_ids if c in info],
@@ -119,6 +124,24 @@ class Budgets:
         out.sort(key=lambda b: (b["archived"], _sort_key(b["name"])))
         return out
 
+    def _budget_spent(self, covered: set[int], cc_ids: list[int], first: date, last: date) -> tuple[int, int]:
+        """A keret kategóriáira (és költséghelyeire) eső költés egy időszakban: (összes, ebből eseti)."""
+        spent = adhoc = 0
+        if covered:
+            marks = ",".join("?" * len(covered))
+            cc_where = f" AND l.cost_center_id IN ({','.join('?' * len(cc_ids))})" if cc_ids else ""
+            for r in self._q(
+                f"SELECT t.schedule_id IS NOT NULL AS scheduled, SUM({_CONVERT}) AS total"
+                f" {_REPORT_FROM} WHERE t.kind = 'expense' AND t.date >= ? AND t.date <= ?"
+                f" AND l.category_id IN ({marks}){cc_where} GROUP BY scheduled",
+                [self._currency, first.isoformat(), last.isoformat(), *covered, *cc_ids],
+            ):
+                total = round(r["total"] or 0)
+                spent += total
+                if not r["scheduled"]:
+                    adhoc += total
+        return spent, adhoc
+
     def _budget_save(self, budget: dict[str, Any]) -> dict[str, Any]:
         name = (budget.get("name") or "").strip()
         if not name:
@@ -132,17 +155,28 @@ class Budgets:
         cc_ids = sorted({int(c) for c in (budget.get("cost_center_ids") or []) if _opt_int(c)})
         archived = int(bool(budget.get("archived")))
         bid = _opt_int(budget.get("id"))
+        rollover = int(bool(budget.get("rollover")))
+        # Az átvitel attól a hónaptól számít, amikor bekapcsolták (vagy a megadott hónaptól).
+        start = str(budget.get("rollover_from") or "").strip()
+        if rollover:
+            if start:
+                _parse_date(f"{start}-01", "hónap")
+            else:
+                old = self._one("SELECT rollover, rollover_from FROM budgets WHERE id=?", (bid,)) if bid else None
+                start = old["rollover_from"] if old and old["rollover"] and old["rollover_from"] else self._today().strftime("%Y-%m")
+        else:
+            start = ""
         if bid:
             self._conn.execute(
-                "UPDATE budgets SET name=?, amount=?, archived=? WHERE id=?",
-                (name, amount, archived, bid),
+                "UPDATE budgets SET name=?, amount=?, archived=?, rollover=?, rollover_from=? WHERE id=?",
+                (name, amount, archived, rollover, start, bid),
             )
             self._conn.execute("DELETE FROM budget_categories WHERE budget_id=?", (bid,))
             self._conn.execute("DELETE FROM budget_cost_centers WHERE budget_id=?", (bid,))
         else:
             bid = self._conn.execute(
-                "INSERT INTO budgets (name, amount, archived) VALUES (?,?,?)",
-                (name, amount, archived),
+                "INSERT INTO budgets (name, amount, archived, rollover, rollover_from) VALUES (?,?,?,?,?)",
+                (name, amount, archived, rollover, start),
             ).lastrowid
         self._conn.executemany(
             "INSERT INTO budget_categories (budget_id, category_id) VALUES (?,?)",

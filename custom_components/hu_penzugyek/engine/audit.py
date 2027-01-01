@@ -33,23 +33,25 @@ AUDITED: dict[str, tuple[str, str, str]] = {
     "schedule_ext_force": ("schedule", "update", "Ütemezés: Rezsikövető-elsőbbség átállítva"),
     "budget_save": ("budget", "save", "Költségkeret"),
     "budget_delete": ("budget", "delete", "Költségkeret törölve"),
+    "goal_save": ("goal", "save", "Megtakarítási cél"),
+    "goal_delete": ("goal", "delete", "Megtakarítási cél törölve"),
     "rate_save": ("rate", "save", "Árfolyam"),
     "rate_delete": ("rate", "delete", "Árfolyam törölve"),
     "setting_save": ("setting", "update", "Beállítás módosítva"),
     "import_financisto": ("database", "import", "Financisto-importálás"),
     "backup_restore": ("database", "restore", "Visszaállítás mentésből"),
 }
-_TABLES = {"account": "accounts", "schedule": "schedules", "budget": "budgets", "rate": "rates"}
+_TABLES = {"account": "accounts", "schedule": "schedules", "budget": "budgets", "rate": "rates", "goal": "goals"}
 _MASTER_LABEL = {"partners": "Partner", "categories": "Kategória", "cost_centers": "Költséghely", "locations": "Hely"}
 _KIND = {"expense": "kiadás", "income": "bevétel", "transfer": "átvezetés"}
-_MONEY_FIELDS = ("amount", "opening_balance", "credit_limit", "to_amount", "orig_amount")
+_MONEY_FIELDS = ("amount", "opening_balance", "credit_limit", "to_amount", "orig_amount", "target", "saved")
 
 
 class Audit:
     """A módosító műveletek naplózása ugyanabban az adatbázis-tranzakcióban, mint maga a művelet."""
 
     def _audit_id(self, method: str, params: dict[str, Any]) -> int | None:
-        for holder in (params, params.get("tx") or {}, params.get("schedule") or {}, params.get("budget") or {}):
+        for holder in (params, params.get("tx") or {}, params.get("schedule") or {}, params.get("budget") or {}, params.get("goal") or {}):
             try:
                 if holder.get("id") not in (None, ""):
                     return int(holder["id"])
@@ -127,7 +129,7 @@ class Audit:
                 label = f"{label} {'felvéve' if before is None else 'módosítva'}"
             if entity == "master":
                 label = label.replace("Törzsadat", _MASTER_LABEL.get(params.get("table"), "Törzsadat"))
-            source_data = params.get("schedule") or params.get("budget") or params
+            source_data = params.get("schedule") or params.get("budget") or params.get("goal") or params
             name = (source_data.get("name") if isinstance(source_data, dict) else None) or (before or {}).get("name")
             if entity == "rate":
                 name = f"{params.get('currency') or (before or {}).get('currency', '')} {params.get('date') or (before or {}).get('date', '')}".strip()

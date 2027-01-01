@@ -68,6 +68,9 @@ class Core:
             ("schedules", "ext_covered", "INTEGER NOT NULL DEFAULT 0"),
             ("schedules", "ext_force", "INTEGER NOT NULL DEFAULT 0"),
             ("schedules", "ext_name", "TEXT NOT NULL DEFAULT ''"),
+            # Költségkeret: a fel nem használt (vagy túlköltött) rész átvitele a következő hónapra.
+            ("budgets", "rollover", "INTEGER NOT NULL DEFAULT 0"),
+            ("budgets", "rollover_from", "TEXT NOT NULL DEFAULT ''"),
         ):
             have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             if column not in have:
