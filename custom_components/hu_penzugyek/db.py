@@ -21,11 +21,12 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 KINDS = ("expense", "income", "transfer")
 FREQS = ("once", "daily", "weekly", "monthly", "yearly")
 ACCOUNT_TYPES = ("bank", "cash", "card", "credit", "savings", "other")
+SETTING_KEYS = ("rezsi_home",)  # a Rezsikövető figyelembe vett háztartása (entry_id); hiányában mind
 MASTER_TABLES = ("partners", "cost_centers", "categories", "locations")
 PATH_SEP = " › "
 
@@ -63,6 +64,7 @@ WRITE_METHODS = {
     "schedule_postpone",
     "schedule_close",
     "ext_book",
+    "setting_save",
 }
 API_METHODS = READ_METHODS | WRITE_METHODS
 
@@ -155,6 +157,10 @@ CREATE TABLE IF NOT EXISTS budget_categories (
     budget_id INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
     category_id INTEGER NOT NULL REFERENCES categories(id),
     PRIMARY KEY (budget_id, category_id)
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS ext_booked (
     key TEXT PRIMARY KEY,
@@ -1852,8 +1858,24 @@ class Database:
             "categories": self._master_list("categories"),
             "locations": self._master_list("locations"),
             "rates": self._rate_list(),
+            "settings": {r["key"]: r["value"] for r in self._q("SELECT key, value FROM settings")},
             "summary": self._summary(),
         }
+
+    # ------------------------------------------------------------ beállítások
+
+    def _setting_save(self, key: str, value: Any = "") -> dict[str, Any]:
+        """Panelbeállítás mentése (pl. melyik Rezsikövető-háztartás számít; üres érték: mind)."""
+        if key not in SETTING_KEYS:
+            raise ValidationError("Ismeretlen beállítás.")
+        value = str(value or "").strip()
+        if value:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES (?,?)", (key, value)
+            )
+        else:
+            self._conn.execute("DELETE FROM settings WHERE key=?", (key,))
+        return {"ok": True}
 
     # ------------------------------------------- külső fizetendők (Rezsikövető)
 

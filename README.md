@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 0.7.0 (kísérleti változat)
+Verzió: 0.7.1 (kísérleti változat)
 
 ## Telepítés HACS-szel
 
@@ -58,6 +58,9 @@ Az **Ütemezett** fül tetején a „Rezsikövető – fizetendők” kártya h�
 - **várható**: a számla még nem érkezett meg, csak tájékoztatás;
 - **kifizetve, könyvelésre vár**: a Rezsikövető szerint már kifizetett (pl. Díjnet, csoportos beszedés), de itt
   még nincs bizonylata; a **Könyvelés** a kifizetés napjával nyitja meg.
+
+Több háztartásnál a **Törzsadatok** fül „Rezsikövető” kártyáján választható ki, melyik háztartás számít;
+„Mind” esetén az összes.
 
 A mentett bizonylat számlája, kategóriája és költséghelye megjegyződik az adott fiókhoz (előfizetésnél a
 tételhez), így legközelebb már ki van töltve. A lekönyvelt számla eltűnik a listából; ha a bizonylatot
@@ -146,7 +149,7 @@ Az integráció „Beállítás” gombja alatt:
 Minden adat a `config/hu_penzugyek.db` SQLite fájlban van, így a Home Assistant
 mentéseibe is bekerül. A mentéseket ennek megfelelően kezeld.
 
-## Ismert korlátok (0.7.0)
+## Ismert korlátok (0.7.1)
 
 - Az árfolyamok kézi karbantartásúak.
 - A költségkeret csak havi lehet.

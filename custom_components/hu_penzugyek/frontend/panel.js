@@ -274,6 +274,8 @@ class HuPenzugyekPanel extends HTMLElement {
       d.sched = await this._api("schedule_list");
       d.forecast = await this._api("forecast", { until: iso(until) });
       await this._loadRezsi();
+    } else if (this._view === "master") {
+      await this._loadRezsi(true);
     } else if (this._view === "reports") {
       const r = this._rep;
       const [from, to] = r.period === "custom" ? [r.date_from, r.date_to] : periodRange(r.period);
@@ -1097,7 +1099,7 @@ class HuPenzugyekPanel extends HTMLElement {
           <button class="btn" data-act="m-new" data-table="${table}">+ Új</button></h2>
           ${rows || `<div class="empty">Még nincs felvéve.</div>`}</div>`;
       })
-      .join("") + this._ratesCard() + `<div class="card"><h2>Importálás Financistóból</h2>
+      .join("") + this._rezsiSettingsCard() + this._ratesCard() + `<div class="card"><h2>Importálás Financistóból</h2>
         <div class="s">Válaszd ki a Financisto biztonsági mentését (.backup). Átkerülnek a számlák, bizonylatok
           felosztással, partnerek, kategóriák, költséghelyek, helyek és az ütemezett tételek.</div>
         <input type="file" data-import="1" style="margin-top:8px"></div>`;
@@ -1359,7 +1361,7 @@ class HuPenzugyekPanel extends HTMLElement {
   // ---------------------------------------------------------- Rezsikövető
   // Ha a Rezsikövető (hu_rezsi) integráció is fut, a fizetendő számlákat onnan vesszük át:
   // azok az adatok az elsődlegesek, a saját ütemezés csak arra kell, ami ott nincs.
-  async _loadRezsi() {
+  async _loadRezsi(light) {
     this._rezsi = null;
     const components = (this._hass.config && this._hass.config.components) || [];
     if (!components.includes("hu_rezsi")) return;
@@ -1367,7 +1369,15 @@ class HuPenzugyekPanel extends HTMLElement {
       const [adat, ext] = await Promise.all([this._hass.callWS({ type: "hu_rezsi/adatok" }), this._api("ext_state")]);
       const now = this._boot.summary.today;
       const items = [];
-      const homes = adat.haztartasok || [];
+      const allHomes = (adat.haztartasok || []).map((h) => ({ entry_id: h.entry_id, nev: h.nev }));
+      // Törzsadatok → Rezsikövető: a kiválasztott háztartás számít; „Mind” (vagy már nem létező) esetén az összes.
+      const chosen = (this._boot.settings || {}).rezsi_home || "";
+      const known = allHomes.some((h) => h.entry_id === chosen);
+      const homes = (adat.haztartasok || []).filter((h) => !chosen || !known || h.entry_id === chosen);
+      if (light) {
+        this._rezsi = { items: [], links: {}, homes: homes.length, allHomes, chosen, missing: Boolean(chosen) && !known };
+        return;
+      }
       for (const home of homes) {
         const kim = await this._hass.callWS({ type: "hu_rezsi/szamla_kimutatas", entry_id: home.entry_id });
         const meta = {};
@@ -1414,10 +1424,30 @@ class HuPenzugyekPanel extends HTMLElement {
         }
       }
       items.sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.name.localeCompare(b.name, "hu")));
-      this._rezsi = { items, links: ext.links || {}, homes: homes.length };
+      this._rezsi = { items, links: ext.links || {}, homes: homes.length, allHomes, chosen, missing: Boolean(chosen) && !known };
     } catch (err) {
-      this._rezsi = { error: (err && err.message) || String(err), items: [], links: {}, homes: 0 };
+      this._rezsi = { error: (err && err.message) || String(err), items: [], links: {}, homes: 0, allHomes: [], chosen: "" };
     }
+  }
+
+  _rezsiSettingsCard() {
+    const r = this._rezsi;
+    if (!r) return "";
+    if (r.error) {
+      return `<div class="card"><h2>Rezsikövető</h2><div class="warn">A Rezsikövető adatai nem olvashatók: ${esc(r.error)}</div></div>`;
+    }
+    const options =
+      `<option value="">Mind</option>` +
+      r.allHomes
+        .map((h) => `<option value="${esc(h.entry_id)}" ${h.entry_id === r.chosen ? "selected" : ""}>${esc(h.nev)}</option>`)
+        .join("");
+    const missing = r.missing
+      ? `<div class="warn">A korábban kiválasztott háztartás már nincs meg a Rezsikövetőben, ezért most mind számít.</div>`
+      : "";
+    return `<div class="card"><h2>Rezsikövető</h2>
+      <label>Háztartás<select data-set="rezsi_home">${options}</select></label>
+      <div class="s" style="margin-top:6px">Ennek a háztartásnak a fizetendő számlái jelennek meg az Ütemezett fülön. „Mind” esetén a Rezsikövető összes háztartása számít.</div>
+      ${missing}</div>`;
   }
 
   _rezsiHint() {
@@ -1478,7 +1508,11 @@ class HuPenzugyekPanel extends HTMLElement {
       ? `<div class="sect"><span class="grow">Kifizetve a Rezsikövetőben – könyvelésre vár</span><span class="amt">${M(paid.reduce((a, i) => a + i.amount, 0))}</span></div>
          ${paid.map(row).join("")}`
       : "";
-    return `<div class="card"><h2>Rezsikövető – fizetendők</h2>
+    const scope =
+      r.allHomes.length > 1
+        ? `<div class="s">Háztartás: <b>${esc(r.homes === 1 ? (r.allHomes.find((h) => h.entry_id === r.chosen) || {}).nev : "mind")}</b> (a Törzsadatok fülön választható)</div>`
+        : "";
+    return `<div class="card"><h2>Rezsikövető – fizetendők</h2>${scope}
       <div class="s">Ezek a tételek a Rezsikövetőből jönnek, ott van az elsődleges nyilvántartásuk. Ami itt szerepel, ahhoz nem kell saját ütemezés.</div>
       ${groups || `<div class="empty">Nincs fizetendő vagy várható számla.</div>`}${paidBlock}</div>`;
   }
@@ -1821,6 +1855,13 @@ class HuPenzugyekPanel extends HTMLElement {
       return;
     }
     if (!isChange) return;
+    if (el.dataset.set) {
+      this._run(async () => {
+        await this._api("setting_save", { key: el.dataset.set, value });
+        await this._load();
+      });
+      return;
+    }
     if (el.dataset.import) {
       const file = el.files && el.files[0];
       if (file) this._readImport(file);
