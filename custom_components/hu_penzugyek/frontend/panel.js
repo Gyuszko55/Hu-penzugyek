@@ -326,6 +326,8 @@ const STYLE = `
   .card h2 span.grow { flex:1; }
   .row { display:flex; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--divider-color); }
   .row:first-of-type { border-top:0; }
+  /* Bizonylatlista: a választóvonal előtt és után alig marad hely, hogy több tétel férjen a képernyőre. */
+  .row.txr { padding-top:1px; padding-bottom:1px; line-height:1.25; }
   .row.click { cursor:pointer; }
   .row.dim { opacity:.55; }
   .grow { flex:1; min-width:0; }
@@ -896,7 +898,7 @@ class HuPenzugyekPanel extends HTMLElement {
     const clip = tx.doc_count
       ? ` <svg viewBox="0 0 24 24" width="14" height="14" role="img" aria-label="${tx.doc_count} csatolmány" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;vertical-align:-2px"><title>${tx.doc_count} csatolmány</title><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg>`
       : "";
-    return `<div class="row click st st-${STATUS[tx.status] ? tx.status : "UR"}" data-act="tx-edit" data-id="${tx.id}" title="${esc((STATUS[tx.status] || STATUS.UR).replace(/^\S+ /, ""))}">
+    return `<div class="row click txr st st-${STATUS[tx.status] ? tx.status : "UR"}" data-act="tx-edit" data-id="${tx.id}" title="${esc((STATUS[tx.status] || STATUS.UR).replace(/^\S+ /, ""))}">
       <div class="grow"><div class="s t">${top}</div><div class="t">${main}</div><div class="s t">${esc(sub)}${clip}</div>${vch}</div>
       <div class="amt"><div class="${cls}">${shown}${fx}</div>
         <div class="s">${bal}</div></div></div>`;

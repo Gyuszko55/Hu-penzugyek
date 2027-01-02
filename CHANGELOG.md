@@ -1,5 +1,9 @@
 # Változások
 
+## 1.10.1
+
+- **Tömörebb bizonylatlista:** a tételek közti választóvonal előtt és után alig marad hely, így több fér a képernyőre.
+
 ## 1.10.0
 
 - **Költséghely / projekt nyomtatása:** harmadik elrendezés a Nyomtatás ablakban. Egy költséghelyre vagy mindre készül,
