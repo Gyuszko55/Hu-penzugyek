@@ -1,7 +1,8 @@
 # Változások
 
-## Kiadatlan
+## 1.8.1
 
+- **Ikon:** a programnak saját ikonja van a Home Assistantban és a HACS-ben.
 - **Licenc:** mostantól GNU AGPL-3.0 (`LICENSE`), a korábbi CC BY-NC-SA 4.0 helyett. A program nem változott.
 
 ## 1.8.0

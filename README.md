@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 1.8.0
+Verzió: 1.8.1
 
 ## Képernyőképek
 
@@ -377,7 +377,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel; utánuk a Rezsikövető lejárt, ma esedékes és könyvelésre váró számláit.
 
-## Ismert korlátok (1.8.0)
+## Ismert korlátok (1.8.1)
 
 - **Mi van gépi teszttel ellenőrizve, és mi nincs.** A számolás, a mentés, a visszaállítás, az
   importálás és a régi adatbázisok frissítése automatikus teszteken fut. A Home Assistanttal való
