@@ -97,7 +97,11 @@ class Audit:
         sign = {"expense": "−", "income": "+"}.get(tx.get("kind"), "")
         who = tx.get("partner_name") or (f"→ {tx.get('to_account_name')}" if tx.get("kind") == "transfer" else _KIND.get(tx.get("kind"), ""))
         amount = f"{tx.get('amount', 0):,.2f}".replace(",", " ").replace(".", ",")
-        return f"{tx.get('date', '')} · {who} · {sign}{amount} {tx.get('currency', '')} · {tx.get('account_name', '')}"
+        text = f"{tx.get('date', '')} · {who} · {sign}{amount} {tx.get('currency', '')} · {tx.get('account_name', '')}"
+        if tx.get("voucher"):
+            part = f"{tx['voucher']['amount']:,.2f}".replace(",", " ").replace(".", ",")
+            text += f" · ebből utalvánnyal {part} {tx.get('currency', '')}"
+        return text
 
     def _audit_after(
         self, method: str, params: dict[str, Any], result: Any, before: dict[str, Any] | None, source: str
@@ -226,7 +230,7 @@ class Audit:
             raise ValidationError("Ezt a bizonylatot már visszahoztad.")
         old = json.loads(row["old_data"])
         tx = {k: old.get(k) for k in ("kind", "date", "time", "status", "account_id", "to_account_id", "to_amount", "amount",
-                                       "partner_name", "location_id", "note", "orig_currency", "orig_amount")}
+                                       "partner_name", "location_id", "note", "orig_currency", "orig_amount", "voucher")}
         tx["lines"] = [{k: ln.get(k) for k in ("category_id", "cost_center_id", "amount", "note")} for ln in old.get("lines") or []]
         new_id = self._tx_save(tx)["id"]
         # A törölt bizonylat megmaradt dokumentumai visszakerülnek hozzá.

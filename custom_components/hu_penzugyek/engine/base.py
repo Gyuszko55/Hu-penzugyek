@@ -69,6 +69,8 @@ class Core:
             ("transactions", "status", "TEXT NOT NULL DEFAULT 'UR'"),
             ("transactions", "orig_currency", "TEXT NOT NULL DEFAULT ''"),
             ("transactions", "orig_amount", "INTEGER"),
+            # Az utalványos átvezetés ahhoz a kiadáshoz tartozik, amelyet részben fedez; vele együtt törlődik.
+            ("transactions", "voucher_for", "INTEGER REFERENCES transactions(id) ON DELETE CASCADE"),
             # A Rezsikövető kezeli ugyanezt (ext_covered); a felhasználó mégis itt számolja (ext_force).
             ("schedules", "ext_covered", "INTEGER NOT NULL DEFAULT 0"),
             ("schedules", "ext_force", "INTEGER NOT NULL DEFAULT 0"),
@@ -80,6 +82,7 @@ class Core:
             have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             if column not in have:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_voucher ON transactions(voucher_for) WHERE voucher_for IS NOT NULL")
         conn.execute("UPDATE accounts SET currency = ? WHERE currency = ''", (self._currency,))
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()

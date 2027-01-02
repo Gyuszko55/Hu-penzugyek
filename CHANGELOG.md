@@ -1,5 +1,61 @@
 # Változások
 
+## 1.8.0
+
+- **Gépelős listamezők:** a bizonylat, az ütemezés és a tételsor űrlapján a számla, a partner, a kategória, a hely és a
+  költséghely sima beviteli mező. A második betűtől felajánlja a találatokat; az ékezet és a kis- és nagybetű nem számít.
+  A mező végén a nyíl a teljes listát, a kategóriánál a kategóriafát nyitja.
+- Ismeretlen nevet a program nem ment el csendben: a mező piros lesz, és szól. Új partner továbbra is szabadon beírható.
+
+## 1.7.1
+
+- **Egyszerűbb utalványos fizetés:** a pénztárnál levont utalványhoz (pl. palackvisszaváltás) elég a vásárlás összege és
+  az utalvány összege. Külön bevételt nem kell rögzíteni, azt a program könyveli, a korábbi visszaváltások partnerével és
+  kategóriájával. Az űrlap nagy számmal mutatja, mennyit kell még fizetni.
+- A korábban számlára vett utalvány (pl. ajándékutalvány) továbbra is kiválasztható.
+
+## 1.7.0
+
+- **Ebből utalvánnyal:** a kiadás űrlapján megadható, mennyit fizettél utalvánnyal, és melyik számláról. A kiadás a teljes
+  árral szerepel a kimutatásokban, a fizető számláról csak a különbözet megy le. Az ehhez szükséges átvezetést a program
+  készíti el, és a vásárlással együtt módosítja, törli és hozza vissza.
+- A banki kivonat importálása az ilyen vásárlást a ténylegesen levont különbözetről ismeri fel.
+- **A nyomtatott fájl neve a fejléc szövege**, például „Pénztárkönyv – Folyószámla (HUF) – 2026. december.pdf”.
+- Az adatbázis szerkezete bővült; a frissítés előtt automatikus mentés készül.
+
+## 1.6.0
+
+- **Nyomtatás kétféle elrendezésben**, a Bizonylatok, a Kimutatások és a megnyitott számla **Nyomtatás** gombjával:
+  - **Pénztárkönyv:** egy számla bevételei és kiadásai időrendben, nyitó, futó és záró egyenleggel (álló A4).
+  - **Naplófőkönyv:** minden bizonylat egy táblázatban, számlánként Tartozik és Követel oszloppal, a kiadás
+    kategóriánként, egyeztető sorral (fekvő A4, a fő pénznemben).
+- Számítógépen a nyomtatási ablak nyílik meg, telefonon és a Home Assistant alkalmazásban PDF-fájl készül.
+
+## 1.5.0
+
+- **Új időszakválasztó az alsó sáv helyén:** oldalra lapozható, három részből áll: gyors időszakok (7 nap, 30 nap, 12 hét,
+  6 hónap, 1 év), nyilakkal léptethető nap, hét, hónap vagy év, és egyéni kezdő és záró nap. A Kimutatásokban, a számla
+  grafikonjánál és a Bizonylatok szűrésében működik; a Havi körkép és a Költségvetés hónapját ugyanitt lehet léptetni.
+- A számla grafikonja korábbi, lezárt időszakra is kérhető. Az 5 éves gyorsgomb megszűnt, helyette évek léptethetők.
+
+## 1.4.0
+
+- **Havi körkép:** a Kimutatások új, első nézete. Egy mondatban a hónap mérlege, hat hónap oszlopai, pénzfolyam-ábra a
+  bevételektől a kategóriákig, és hogy mi tért el a szokásostól (a korábbi hónapok középső értékétől). Hónaponként
+  lapozható; a kategóriára koppintva az alkategóriák, az összegre koppintva a bizonylatok látszanak.
+- A hónap első tíz napjában az előző hónap nyílik meg. A korábbi nézetek a „Nézet” listából érhetők el.
+
+## 1.3.2
+
+- **Telefonon a panel az értesítési és a navigációs sáv között marad:** megszűnt a fejléc fölötti üres rész, és a
+  felugró ablakok (pl. bizonylat) sem lógnak a sávok alá; ha nem férnek ki, a két sáv között görgethetők.
+
+## 1.3.1
+
+- **A Rezsikövető minden előre kiszámolt számlája megjelenik:** eddig csak a 30 napon belül fizetendők látszottak, a
+  későbbiek a várható egyenlegekből is hiányoztak. Az ezen túliak külön, „Később várható” kártyára kerülnek, összeggel.
+- A várható egyenlegek (cash-flow) ezekkel is számolnak; a hónapot továbbra is a fizetési határidő adja.
+
 ## 1.3.0
 
 - **Importálás után is ugyanazok a szenzorok:** az azonos nevű és pénznemű számla megtartja az azonosítóját, a már nem

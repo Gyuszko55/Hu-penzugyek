@@ -128,12 +128,15 @@ class Transactions:
             SELECT t.*, a.name AS account_name, a.currency AS currency,
                    ta.name AS to_account_name, ta.currency AS to_currency,
                    p.name AS partner_name, lo.name AS location_name,
+                   vt.id AS v_id, vt.account_id AS v_account_id, vt.amount AS v_amount, va.name AS v_account_name, vt.kind AS v_kind,
                    (SELECT COUNT(*) FROM documents d WHERE d.tx_id = t.id) AS doc_count
             FROM transactions t
             JOIN accounts a ON a.id = t.account_id
             LEFT JOIN accounts ta ON ta.id = t.to_account_id
             LEFT JOIN partners p ON p.id = t.partner_id
             LEFT JOIN locations lo ON lo.id = t.location_id
+            LEFT JOIN transactions vt ON vt.voucher_for = t.id
+            LEFT JOIN accounts va ON va.id = vt.account_id
             {where}
             ORDER BY t.date DESC, t.time DESC, t.id DESC LIMIT ? OFFSET ?
             """,
@@ -163,6 +166,15 @@ class Transactions:
                 "time": r["time"],
                 "status": r["status"],
                 "schedule_id": r["schedule_id"],
+                # Utalvánnyal is fizetett kiadásnál az utalványos rész (számla nélkül: most kapott utalvány, pl.
+                # palackvisszaváltás); a hozzá készült átvezetésnél vagy bevételnél a kiadás azonosítója.
+                "voucher": {
+                    "id": r["v_id"],
+                    "account_id": r["v_account_id"] if r["v_kind"] == "transfer" else None,
+                    "account_name": r["v_account_name"] if r["v_kind"] == "transfer" else None,
+                    "amount": _from_minor(r["v_amount"]),
+                } if r["v_id"] else None,
+                "voucher_for": r["voucher_for"],
                 "balance": None,
                 "to_balance": None,
                 "lines": [],
@@ -428,8 +440,65 @@ class Transactions:
         head = self._norm_header(tx)
         lines = self._norm_lines(head["kind"], tx.get("lines"), head["amount"])
         day = _parse_date(tx.get("date"))
-        tx_id = self._tx_write(head, lines, day, _opt_int(tx.get("id")))
+        old_id = _opt_int(tx.get("id"))
+        self._voucher_guard(old_id)
+        tx_id = self._tx_write(head, lines, day, old_id)
+        self._voucher_sync(tx_id, head, day, tx)
         return {"id": tx_id, "rate": self._rate_from_tx(head, day)}
+
+    # ---------------------------------------------------- utalvánnyal fizetett rész
+
+    def _voucher_guard(self, tx_id: int | None) -> None:
+        """Az utalványos rész önmagában nem módosítható és nem törölhető, csak a kiadásával együtt."""
+        row = self._one("SELECT voucher_for FROM transactions WHERE id=?", (tx_id,)) if tx_id else None
+        if row and row["voucher_for"]:
+            raise ValidationError("Ez a tétel egy utalvánnyal fizetett vásárláshoz tartozik; a vásárlás bizonylatán módosítható.")
+
+    def _voucher_sync(self, tx_id: int, head: dict[str, Any], day: date, tx: dict[str, Any]) -> None:
+        """A kiadás utalványos része: átvezetés az utalványszámláról, vagy számla nélkül bevétel a fizető számlán.
+
+        Számla nélküli az éppen kapott utalvány (pl. palackvisszaváltás), amelyet sehol nem vettek még fel. A kiadás a teljes árral marad meg, a fizető számláról így csak a különbözet fogy. Ha a hívó nem
+        küld „voucher" mezőt, a meglévő rész marad, és a kiadás új adataihoz igazodik.
+        """
+        have = self._one("SELECT id, kind, account_id, amount FROM transactions WHERE voucher_for=?", (tx_id,))
+        if "voucher" in tx:
+            want = tx["voucher"] or {}
+            amount, account_id = _to_minor(want.get("amount") or 0), _opt_int(want.get("account_id"))
+        else:
+            amount, account_id = (have["amount"], have["account_id"] if have["kind"] == "transfer" else None) if have else (0, None)
+        if head["kind"] != "expense" or amount == 0:
+            if have:
+                self._conn.execute("DELETE FROM transactions WHERE id=?", (have["id"],))
+            return
+        if amount < 0:
+            raise ValidationError("Az utalvánnyal fizetett összeg nem lehet negatív.")
+        if amount > head["amount"]:
+            raise ValidationError("Az utalvánnyal fizetett összeg nem lehet több a vásárlás összegénél.")
+        if account_id and account_id == head["account_id"]:
+            raise ValidationError("Az utalvány számlája nem lehet azonos a fizető számlával.")
+        if account_id and self._account_currency(account_id) != self._account_currency(head["account_id"]):
+            raise ValidationError("Az utalvány számlája ugyanolyan pénznemű legyen, mint a fizető számla.")
+        partner = self._one("SELECT name FROM partners WHERE id=?", (head["partner_id"],)) if head["partner_id"] else None
+        like = None if account_id else self._voucher_like(have["id"] if have and have["kind"] == "income" else None)
+        move = {
+            "kind": "transfer" if account_id else "income", "account_id": account_id or head["account_id"],
+            "to_account_id": head["account_id"] if account_id else None, "partner_id": like["partner_id"] if like else None, "amount": amount,
+            "note": f"Utalvány: {partner['name']}" if partner else "Utalvány", "time": head["time"], "status": head["status"],
+        }
+        lines = [] if account_id else [{
+            "category_id": like["category_id"] if like else None, "cost_center_id": like["cost_center_id"] if like else None,
+            "amount": amount, "note": ""}]
+        move_id = self._tx_write(move, lines, day, have["id"] if have else None)
+        self._conn.execute("UPDATE transactions SET voucher_for=? WHERE id=?", (tx_id, move_id))
+
+    def _voucher_like(self, move_id: int | None) -> Any:
+        """A most kapott utalvány partnere és kategóriája: a korábbi palackvisszaváltásé, módosításkor a saját eddigije."""
+        sql = """SELECT t.partner_id, l.category_id, l.cost_center_id FROM transactions t JOIN lines l ON l.transaction_id = t.id
+                 LEFT JOIN partners p ON p.id = t.partner_id LEFT JOIN categories c ON c.id = l.category_id WHERE t.kind = 'income' AND """
+        if move_id:
+            return self._one(sql + "t.id = ?", (move_id,))
+        names = " OR ".join(f"{col} LIKE '%{word}%'" for col in ("p.name", "c.name", "t.note") for word in ("mohu", "repont", "palack"))
+        return self._one(sql + f"(t.voucher_for IS NOT NULL OR {names}) ORDER BY t.date DESC, t.id DESC LIMIT 1")
 
     def _rate_from_tx(self, head: dict[str, Any], day: date) -> dict[str, Any] | None:
         """Devizás bizonylatból az aznapi árfolyam rögzítése (1 deviza = ennyi fő pénznem).
@@ -453,5 +522,6 @@ class Transactions:
         return {"currency": currency, "date": day.isoformat(), "rate": value}
 
     def _tx_delete(self, id: int) -> dict[str, Any]:
+        self._voucher_guard(int(id))  # a kiadással együtt az utalványos átvezetése is törlődik
         self._conn.execute("DELETE FROM transactions WHERE id=?", (int(id),))
         return {"ok": True}

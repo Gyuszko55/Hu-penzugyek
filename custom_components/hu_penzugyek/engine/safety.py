@@ -71,6 +71,10 @@ class Safety:
             ("devizás bizonylatnál az eredeti pénznem és összeg nem tartozik össze",
              """SELECT COUNT(*) FROM transactions
                 WHERE (orig_currency != '') != (COALESCE(orig_amount, 0) > 0)"""),
+            ("utalványos tétel nem illik a vásárlásához",
+             """SELECT COUNT(*) FROM transactions v LEFT JOIN transactions t ON t.id = v.voucher_for
+                WHERE v.voucher_for IS NOT NULL AND (t.id IS NULL OR v.kind = 'expense' OR t.kind != 'expense'
+                  OR COALESCE(v.to_account_id, v.account_id) != t.account_id OR v.amount > t.amount OR v.date != t.date)"""),
             ("árfolyam értéke nem pozitív",
              "SELECT COUNT(*) FROM rates WHERE rate <= 0"),
         )

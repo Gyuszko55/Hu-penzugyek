@@ -42,10 +42,16 @@ class BankImport:
         )
         imported = {r["hash"] for r in self._q("SELECT hash FROM import_rows WHERE account_id=?", (account["id"],))}
         existing: dict[tuple[str, str, int], list[int]] = {}
-        for r in self._q("SELECT id, date, kind, amount FROM transactions WHERE account_id=? AND kind != 'transfer' ORDER BY id", (account["id"],)):
+        # Utalvánnyal is fizetett vásárlásnál a bank csak a különbözetet látja, az utalványos tételt nem.
+        for r in self._q(
+            """SELECT t.id, t.date, t.kind, t.amount - COALESCE(v.amount, 0) AS amount FROM transactions t
+               LEFT JOIN transactions v ON v.voucher_for = t.id WHERE t.account_id=? AND t.kind != 'transfer' AND t.voucher_for IS NULL ORDER BY t.id""",
+            (account["id"],),
+        ):
             existing.setdefault((r["date"], r["kind"], r["amount"]), []).append(r["id"])
         for r in self._q(
-            "SELECT id, date, amount, to_amount, account_id, to_account_id FROM transactions WHERE kind='transfer' AND (account_id=? OR to_account_id=?)",
+            "SELECT id, date, amount, to_amount, account_id, to_account_id FROM transactions WHERE kind='transfer'"
+            " AND (account_id=? OR (to_account_id=? AND voucher_for IS NULL))",
             (account["id"], account["id"]),
         ):
             outgoing = r["account_id"] == account["id"]

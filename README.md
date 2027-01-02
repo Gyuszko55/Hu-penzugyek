@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 1.3.0
+Verzió: 1.8.0
 
 ## Képernyőképek
 
@@ -54,12 +54,17 @@ szélén lévő ház ikon pedig visszahoz ide. Az Ütemezések csempén piros sz
    - **Kihagyás**: nem készül bizonylat.
 
    A **Lezárás** az egész ütemezést zárja le: nincs több fizetés, a tétel lezártként megmarad.
-4. **Kimutatások** fül, **Jelentés** nézet: cash flow tábla (darabszám, napi és bizonylatonkénti
+4. **Kimutatások** fül, **Havi körkép** nézet (ez nyílik meg): a hónap mérlege egy mondatban, pénzfolyam-ábra a
+   bevételektől a kategóriákig, és a szokásostól való eltérések. A „szokásos” a legfeljebb 12 korábbi hónap középső
+   értéke, legalább két korábbi hónap kell hozzá. A többi nézet a „Nézet” listából választható.
+5. **Kimutatások** fül, **Jelentés** nézet: cash flow tábla (darabszám, napi és bizonylatonkénti
    átlag, összesen, pénzforgalom), alatta a bevételek és kiadások lenyitható kategóriafán, az előző
    időszakhoz mért változással. Az összegre koppintva megjelennek a mögötte lévő bizonylatok.
-5. **Kimutatások** fül, **Csoportosítás** nézet: időszak, típus, csoportosítás (főkategória, kategória, költséghely, partner,
+6. **Kimutatások** fül, **Csoportosítás** nézet: időszak, típus, csoportosítás (főkategória, kategória, költséghely, partner,
    hely, számla, hónap), második szintű bontás, számlaszűrő, pénznemválasztó,
    összehasonlítás az előző időszakkal, havi bontás táblázatban.
+7. **Nyomtatás** gomb (Bizonylatok, Kimutatások, megnyitott számla): **pénztárkönyv** egy számláról vagy **naplófőkönyv**
+   minden számláról, a választott időszakra. Számítógépen nyomtatási ablak, telefonon PDF-fájl.
 
 ## Együttműködés a Rezsikövetővel
 
@@ -69,7 +74,9 @@ saját ütemezés. Rezsikövető nélkül ezeket ütemezett tételként kell fel
 
 Az **Ütemezett** fül tetején a „Rezsikövető – fizetendők” kártya három csoportban mutatja őket:
 **Rezsi**, **Előfizetések** és **Egyéb** (hitel, üzemanyag). Csak a ki nem fizetett tételek látszanak:
-a lejártak mind, a többi a következő 30 napból. Egy sor lehet:
+a lejártak mind, a többi a következő 30 napból. Az ennél később fizetendők (a Rezsikövető a várható számlákat
+nagyjából két hónapra előre kiszámolja) alatta, a **Később várható** kártyán állnak; a várható egyenlegekben ezek is
+benne vannak. Egy sor lehet:
 
 - **fizetendő számla**: megérkezett, még nincs kifizetve; a **Megerősítés** előre kitöltött bizonylatot nyit
   (partner, összeg), és kérésre a Rezsikövetőben is fizetettnek jelöli a számlát;
@@ -106,8 +113,13 @@ törlöd, újra megjelenik.
   fel, a kék megosztás ikon több tételsorra bontja a bizonylatot (a kategória helyén ekkor „[Megosztás…]”
   áll, alatta a megosztatlan összeg és a tételsorok). Az összeg előtti gomb a kiadás és a bevétel között
   vált, az összeg utáni számológép ikon mini számológépet nyit – a tételsoroknál is.
+- **Ebből utalvánnyal:** ha a vásárlás egy részét utalvánnyal fizeted, a kiadás összege a teljes ár, alatta pedig
+  megadható az utalványos rész. Az éppen kapott utalványt (pl. palackvisszaváltás) a program bevételként könyveli. A
+  korábban számlára vett utalványnál a számla választható ki (azonos pénznemű legyen), ekkor átvezetés készül. Ha az utalvány mindent fedez, elég az utalványszámláról rögzített kiadás.
+- **Gépelős listamezők:** a számla, a partner, a kategória, a hely és a költséghely mezőjébe a név elejét kell beírni;
+  a második betűtől megjelennek a találatok, koppintással választható ki. A mező végén a nyíl a teljes listát nyitja.
 - **Kategória kiválasztása fából:** a mezőben csak a kiválasztott szint neve áll (pl. „Áram (villany)”).
-  Koppintásra a kategóriafa nyílik: a nyíl kibontja az alkategóriákat (Lakás → Rezsi → Áram), a névre
+  A mező végén lévő nyílra a kategóriafa nyílik: a nyíl kibontja az alkategóriákat (Lakás → Rezsi → Áram), a névre
   koppintva az a szint lesz kiválasztva – főkategória is választható, és később tovább bontható.
 - **A Számlák fül alsó sávja:** plusz – új számla; nyilak – a számlák sorrendje (a beállított sorrend
   minden számlaválasztó listában érvényes, a „Névsor" gomb visszaállítja az ábécérendet); nagyító –
@@ -115,7 +127,7 @@ törlöd, újra megjelenik.
   bontás az árfolyamokkal.
 - **Számla megnyitása – lista vagy grafikon:** a Számlák fülön egy számlára koppintva a számla ugyanott
   nyílik meg: felül az egyenlege, mellette két kerek gomb – bizonylatlista vagy egyenleggrafikon. A grafikon
-  alatt az időszak választható (1 hét, 1 hó, 6 hó, 1 év, 5 év); a fejléc az időszak változását mutatja
+  az időszak az alsó sávon választható (gyors gombok, léptethető nap–hét–hónap–év, vagy egyéni napok); a fejléc az időszak változását mutatja
   összegben és százalékban. A görbén ujjal vagy egérrel végighaladva az adott nap egyenlege látszik.
 - **Bizonylatok fül:** alapból minden bizonylatot mutat (300-asával tölti be). A fejléc, a fülek és az
   alsó sáv rögzített, csak a lista gördül. Az alsó sáv:
@@ -139,7 +151,7 @@ törlöd, újra megjelenik.
 
 ## Kategóriák lefúrása
 
-A **Kimutatások** fül harmadik nézete: szintenként sávok mutatják a bevételt és a kiadást,
+A **Kimutatások** fül „Kategóriák lefúrása” nézete: szintenként sávok mutatják a bevételt és a kiadást,
 a névre koppintva egy szinttel lejjebb lépsz, a legalsó szinten a bizonylatok jelennek meg.
 
 ## Költségvetés
@@ -365,7 +377,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel; utánuk a Rezsikövető lejárt, ma esedékes és könyvelésre váró számláit.
 
-## Ismert korlátok (1.3.0)
+## Ismert korlátok (1.8.0)
 
 - **Mi van gépi teszttel ellenőrizve, és mi nincs.** A számolás, a mentés, a visszaállítás, az
   importálás és a régi adatbázisok frissítése automatikus teszteken fut. A Home Assistanttal való

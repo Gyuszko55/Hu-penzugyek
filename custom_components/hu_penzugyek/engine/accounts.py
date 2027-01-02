@@ -130,8 +130,8 @@ class Accounts:
         self._conn.execute("DELETE FROM accounts WHERE id=?", (int(id),))
         return {"archived": False}
 
-    def _account_history(self, account_id: Any, date_from: str | None = None) -> dict[str, Any]:
-        """Egy számla napi záróegyenlegei a megadott naptól máig (grafikonhoz).
+    def _account_history(self, account_id: Any, date_from: str | None = None, date_to: str | None = None) -> dict[str, Any]:
+        """Egy számla napi záróegyenlegei a megadott naptól a záró napig, ennek híján máig (grafikonhoz).
 
         Az első pont az időszak előtti nap záróegyenlege; utána csak a mozgásos napok szerepelnek.
         """
@@ -152,7 +152,9 @@ class Accounts:
             start = _parse_date(date_from)
         else:
             start = date.fromisoformat(first) if first else today
-        start = min(start, today)
+        end = _parse_date(date_to) if date_to else None
+        start = min(start, today, end or today)
+        upto = end.isoformat() if end else "9999-12-31"
         before = self._one(
             f"SELECT COALESCE(SUM(delta), 0) AS v FROM ({moves}) WHERE date < :start",
             {"acc": acc, "start": start.isoformat()},
@@ -160,12 +162,13 @@ class Accounts:
         balance = row["opening_balance"] + before
         points = [{"date": (start - timedelta(days=1)).isoformat(), "balance": _from_minor(balance)}]
         for r in self._q(
-            f"SELECT date, SUM(delta) AS v FROM ({moves}) WHERE date >= :start GROUP BY date ORDER BY date",
-            {"acc": acc, "start": start.isoformat()},
+            f"SELECT date, SUM(delta) AS v FROM ({moves}) WHERE date >= :start AND date <= :upto GROUP BY date ORDER BY date",
+            {"acc": acc, "start": start.isoformat(), "upto": upto},
         ):
             balance += r["v"]
             points.append({"date": r["date"], "balance": _from_minor(balance)})
-        if points[-1]["date"] < today.isoformat():
-            points.append({"date": today.isoformat(), "balance": points[-1]["balance"]})
+        final = min(end or today, today).isoformat()
+        if points[-1]["date"] < final:
+            points.append({"date": final, "balance": points[-1]["balance"]})
         return {"account_id": acc, "name": row["name"], "currency": row["currency"],
                 "first_date": first, "points": points}

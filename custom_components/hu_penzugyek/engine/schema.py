@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS transactions (
     time TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'UR',
     orig_currency TEXT NOT NULL DEFAULT '',
-    orig_amount INTEGER
+    orig_amount INTEGER,
+    voucher_for INTEGER REFERENCES transactions(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

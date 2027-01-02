@@ -256,13 +256,17 @@ class Rezsi:
                 r["maybe"] = {"tx_id": best[1]["id"], "date": best[1]["date"], "amount": _from_minor(best[1]["amount"])}
 
     def _ext_items(self) -> dict[str, Any]:
-        """A panel Rezsikövető-kártyáihoz: a tételek a következő 30 napig, és a választható háztartások."""
+        """A panel Rezsikövető-kártyáihoz és a cash-flow-hoz: minden ismert tétel, és a választható háztartások.
+
+        later: a 30 napon túl fizetendők (a Rezsikövető a várható számlákat kb. két hónapra előre számolja).
+        """
         homes, chosen = (self._ext or {}).get("homes") or [], self._ext_chosen()
         row = self._one("SELECT value FROM settings WHERE key='rezsi_from'")
+        limit = (self._today() + timedelta(days=HORIZON_DAYS)).isoformat()
         return {
             "present": self._ext is not None or bool(self._ext_error),
             "error": self._ext_error if self._ext is None else "",
-            "items": self._ext_rows(self._today() + timedelta(days=HORIZON_DAYS)),
+            "items": [{**r, "later": r["state"] != "paid" and r["due"] > limit} for r in self._ext_rows(date.max)],
             "homes": len(self._ext_homes()),
             "all_homes": [{"entry_id": h["entry_id"], "name": h["name"]} for h in homes],
             "chosen": chosen,

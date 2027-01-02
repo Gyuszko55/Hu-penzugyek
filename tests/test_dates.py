@@ -25,3 +25,17 @@ def test_database_day_follows_home_assistant_timezone(tmp_path):
     assert database.call("bootstrap")["summary"]["today"] == "2027-01-01"
     assert database.call("account_history", {"account_id": account})["points"][-1]["date"] == "2027-01-01"
     database.close()
+
+
+def test_account_history_can_end_in_the_past(tmp_path):
+    d = db.Database(str(tmp_path / "h.db"), "HUF", now=lambda: datetime(2027, 1, 15, 9, 0))
+    d.open()
+    d.call("account_save", {"name": "Bank", "opening_balance": 1000})
+    acc = d.call("bootstrap")["accounts"][0]["id"]
+    for day, amount in (("2026-11-10", 100), ("2026-12-10", 200), ("2027-01-10", 300)):
+        d.call("tx_save", {"tx": {"kind": "expense", "date": day, "account_id": acc, "amount": amount, "lines": [{"amount": amount}]}})
+    points = lambda **k: [(p["date"], p["balance"]) for p in d.call("account_history", {"account_id": acc, **k})["points"]]  # noqa: E731
+    assert points(date_from="2026-12-01", date_to="2026-12-31") == [("2026-11-30", 900), ("2026-12-10", 700), ("2026-12-31", 700)]
+    assert points(date_from="2027-01-01", date_to="2027-01-31")[-1] == ("2027-01-15", 400)     # a jövőbe nem rajzol
+    assert points(date_from="2026-12-01")[-1] == ("2027-01-15", 400)
+    d.close()

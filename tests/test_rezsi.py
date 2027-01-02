@@ -170,3 +170,18 @@ def test_own_name_beats_provider_and_force_hits_only_its_item(base):
     assert covered(base)["Bizt – CASCO"] == "Casco"
     base.call("schedule_ext_force", {"id": sid, "force": True})
     assert {i["name"]: i["forced"] for i in base.call("ext_items")["items"]} == {"Casco": True, "KGFB": False}
+
+
+def test_later_bills_are_listed_and_reach_the_cashflow(base):
+    """Ma 2027-01-15: a 30 napon túl fizetendő, előre kiszámolt számla is megjelenik, külön jelölve."""
+    schedule(base, "Áram", 15000, base.cats["Rezsi"])
+    sync(base, account("a", "Villany", "villany", bills=[bill("A1", "nyitott", 14000, "2027-01-20"), bill("A0", "kifizetve", 13000, "2027-01-04")],
+                       expected=[{"name": "", "due": "2027-02-14", "amount": 9000}, {"name": "", "due": "2027-02-15", "amount": 8000},
+                                 {"name": "", "due": "2027-03-10", "amount": 0}]))
+    items = base.call("ext_items")["items"]
+    assert [(i["due"], i["state"], i["later"]) for i in items] == [
+        ("2027-01-04", "paid", False), ("2027-01-20", "open", False), ("2027-02-14", "expected", False), ("2027-02-15", "expected", True)]
+    extra = [{"date": i["due"], "amount": i["amount"], "name": i["name"], "account_id": i["account_id"]} for i in items if i["later"]]
+    before, after = (next(a for a in base.call("cashflow", {"days": 90, "extra": e})["accounts"] if a["id"] == base.bank)["end"] for e in ([], extra))
+    assert before - after == 8000
+    assert base.call("summary")["ext_due"] and all(i["state"] != "expected" for i in base.call("summary")["ext_due"])
