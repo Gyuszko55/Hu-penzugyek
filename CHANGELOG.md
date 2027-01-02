@@ -1,5 +1,10 @@
 # Változások
 
+## 1.10.0
+
+- **Költséghely / projekt nyomtatása:** harmadik elrendezés a Nyomtatás ablakban. Egy költséghelyre vagy mindre készül,
+  a választott időszakra: összesítve kategóriánként, vagy tételesen, költséghelyenként részösszeggel.
+
 ## 1.9.0
 
 Kétirányú kapcsolat a Rezsikövetővel (**Rezsikövető 2.18.0 kell hozzá**; régebbivel az eddigiek működnek):

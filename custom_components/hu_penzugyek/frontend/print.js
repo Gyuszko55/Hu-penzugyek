@@ -14,6 +14,7 @@ const CSS = `
   th { background:#e6eeef; font-weight:600; } td, th { border:.5pt solid #9aa8aa; padding:2.2pt 4pt; vertical-align:top; overflow-wrap:break-word; }
   .r { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
   tr { break-inside:avoid; } tr.sum td { background:#f1f5f5; font-weight:700; } thead { display:table-header-group; }
+  tr.grp td { background:#e6eeef; font-weight:700; font-size:10pt; padding-top:4pt; }
   .foot { margin-top:7pt; color:#444; font-size:8pt; }
   .wide { font-size:6.4pt; } .wide td, .wide th { padding:1.6pt 2pt; } .wide .foot { font-size:7.5pt; } .wide th.cat { font-size:5pt; padding:2pt 1pt; }`;
 
@@ -93,6 +94,34 @@ export function journal(d) {
   const scope = `minden számla, ${d.currency === "HUF" ? "forintban" : d.currency}`;
   return page("Naplófőkönyv", `${rangeText(d.date_from, d.date_to)}<br>${esc(scope)}`, true, table, foot,
     fileName("Naplófőkönyv", rangeText(d.date_from, d.date_to), scope));
+}
+
+// Költséghelyenként egy szakasz: összesítve kategóriánként, tételesen időrendben.
+export function centers(d, detail) {
+  const all = d.groups.flatMap((g) => g.rows.flatMap((r) => [r.income, r.expense]));
+  const n = amount(d.currency !== "HUF" || all.some((v) => Math.round(v * 100) % 100) ? 2 : 0);
+  const year = d.date_from.slice(0, 4) !== d.date_to.slice(0, 4);
+  const nameOf = (g) => g.name || "Költséghely nélkül";
+  const money = (x, zero) => td(n(x.income, zero)) + td(n(x.expense, zero)) + td(n(x.income - x.expense, zero));
+  const sum = (text, x) => `<tr class="sum"><td colspan="${detail ? 3 : 2}">${text}</td>${detail ? td(n(x.income, true)) + td(n(x.expense, true)) : money(x, true)}</tr>`;
+  const section = (g) => {
+    const lines = detail
+      ? g.rows.map((r) => `<tr><td>${day(r.date, year)}</td><td>${esc(r.partner)}</td><td>${esc([r.category, r.note].filter(Boolean).join(" – "))}</td>${td(n(r.income))}${td(n(r.expense))}</tr>`)
+      : g.categories.map((c) => `<tr><td>${esc(c.name || "kategória nélkül")}</td>${td(c.count)}${money(c)}</tr>`);
+    return `${d.single ? "" : `<tr class="grp"><td colspan="5">${esc(nameOf(g))}</td></tr>`}${lines.join("")}${d.single ? "" : sum(`${esc(nameOf(g))} összesen`, g)}`;
+  };
+  const cols = detail ? [year ? 21 : 14, 42, 0, 25, 25] : [0, 14, 27, 27, 27];
+  const heads = detail ? ["Dátum", "Partner", "Kategória, megjegyzés", "Bevétel", "Kiadás"] : ["Kategória", "Tétel", "Bevétel", "Kiadás", "Különbözet"];
+  const table = `<table><colgroup>${cols.map((w) => `<col${w ? ` style="width:${w}mm"` : ""}>`).join("")}</colgroup>
+    <thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+    <tbody>${d.groups.map(section).join("")}${sum("Mindösszesen", d)}</tbody></table>`;
+  const scope = d.single ? nameOf(d.groups[0]) : "minden költséghely";
+  const kind = detail ? "tételes" : "összesítő";
+  const unit = d.currency === "HUF" ? "Ft" : esc(d.currency);
+  const foot = `Bevétel − kiadás = ${n(d.income - d.expense, true)} ${unit}. A több költséghelyre osztott bizonylat mindegyiknél a saját részével szerepel. A saját számlák közti átvezetés nincs benne.${
+    d.foreign ? " A devizás tételek a tétel napján érvényes árfolyamon szerepelnek." : ""}${d.missing_rates.length ? ` <b>Árfolyam hiányában kimaradt: ${esc(d.missing_rates.join(", "))}.</b>` : ""}`;
+  return page("Költséghely-kimutatás", `<b>${esc(scope)}</b> (${kind}, ${esc(d.currency)})<br>${rangeText(d.date_from, d.date_to)}`, false, table, foot,
+    fileName("Költséghely-kimutatás", scope, kind, rangeText(d.date_from, d.date_to)));
 }
 
 const documentOf = (p) => `<!doctype html><html lang="hu"><head><meta charset="utf-8"><title>${esc(p.name)}</title><style>

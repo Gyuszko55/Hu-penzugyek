@@ -30,6 +30,7 @@ READ_METHODS = {
     "month_review",
     "print_cashbook",
     "print_journal",
+    "print_centers",
     "rate_list",
     "statement",
     "entries",

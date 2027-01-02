@@ -1389,7 +1389,7 @@ class HuPenzugyekPanel extends HTMLElement {
     const title = filtered || f.search ? "Szűrt bizonylatok" : "Összes bizonylat";
     return `<div class="card"><div style="display:flex;align-items:center;gap:8px"><h2 class="grow" style="margin:0">${title} (${list.length}${more ? "+" : ""})</h2>
           <button class="btn" data-act="tx-export" title="A szűrt bizonylatok letöltése CSV-fájlban">Exportálás</button>
-          <button type="button" class="btn" data-act="print-open" title="Pénztárkönyv vagy naplófőkönyv nyomtatása, PDF">Nyomtatás</button></div>
+          <button type="button" class="btn" data-act="print-open" title="Pénztárkönyv, naplófőkönyv vagy költséghely-kimutatás nyomtatása, PDF">Nyomtatás</button></div>
         <div class="s">Kiadás ${sums("expense")} · Bevétel ${sums("income")}</div>
         ${list.map((tx) => this._txRow(tx)).join("") || `<div class="empty">Nincs találat.</div>`}
         ${more ? `<div class="actions" style="justify-content:center;margin-top:10px"><button class="btn" data-act="tx-more">További bizonylatok betöltése</button></div>` : ""}</div>`;
@@ -1633,7 +1633,7 @@ class HuPenzugyekPanel extends HTMLElement {
     if (chart) this._bar = this._periodBar("acc");
     return `<div><button type="button" class="btn" data-act="acc-back">‹ Vissza a számlákhoz</button></div>
       ${this._accCard()}
-      <div class="card" ${chart ? "hidden" : ""}><h2><span class="grow">Bizonylatok (${list.length})</span><button type="button" class="btn" data-act="print-open" title="Pénztárkönyv vagy naplófőkönyv nyomtatása, PDF">Nyomtatás</button></h2>
+      <div class="card" ${chart ? "hidden" : ""}><h2><span class="grow">Bizonylatok (${list.length})</span><button type="button" class="btn" data-act="print-open" title="Pénztárkönyv, naplófőkönyv vagy költséghely-kimutatás nyomtatása, PDF">Nyomtatás</button></h2>
         ${list.map((tx) => this._txRow(tx)).join("") || `<div class="empty">Ezen a számlán még nincs bizonylat.</div>`}</div>`;
   }
 
@@ -1820,7 +1820,7 @@ class HuPenzugyekPanel extends HTMLElement {
 
   // Havi körkép: egy hónap mondatban, pénzfolyam-ábrán, és a szokásostól való eltérések.
   _reviewView(rv) {
-    const head = `<div class="card mr-head"><label>Nézet<select data-rep="mode">${this._mapOptions(REP_MODE, "month")}</select></label><button type="button" class="btn" data-act="print-open" title="Pénztárkönyv vagy naplófőkönyv nyomtatása, PDF">Nyomtatás</button></div>`;
+    const head = `<div class="card mr-head"><label>Nézet<select data-rep="mode">${this._mapOptions(REP_MODE, "month")}</select></label><button type="button" class="btn" data-act="print-open" title="Pénztárkönyv, naplófőkönyv vagy költséghely-kimutatás nyomtatása, PDF">Nyomtatás</button></div>`;
     if (!rv) return head + `<div class="card"><div class="empty">Betöltés…</div></div>`;
     const at = (key) => key.split("-").map(Number);
     const [year, mon] = at(rv.month);
@@ -2010,7 +2010,7 @@ class HuPenzugyekPanel extends HTMLElement {
           ? ""
           : `<label class="check" style="margin-top:10px"><input type="checkbox" data-rep="monthly" ${r.monthly ? "checked" : ""}> Havi bontás táblázatban</label>`
       }
-      <div class="actions"><button type="button" class="btn" data-act="print-open" title="Pénztárkönyv vagy naplófőkönyv nyomtatása, PDF">Nyomtatás</button></div>
+      <div class="actions"><button type="button" class="btn" data-act="print-open" title="Pénztárkönyv, naplófőkönyv vagy költséghely-kimutatás nyomtatása, PDF">Nyomtatás</button></div>
       </div>`;
     if (r.mode === "drill") return controls + this._drillView(this._data.statement);
     if (statement) return controls + this._statementView(this._data.statement);
@@ -2840,17 +2840,22 @@ class HuPenzugyekPanel extends HTMLElement {
     }
     this._per.prn = { ...per };
     const first = this._boot.accounts.find((a) => !a.archived);
-    this._dlg = { type: "print", form: acc || this._view === "tx" || this._accOpen ? "cashbook" : "journal", account_id: acc || this._lastAccount || this._boot.last_account_id || (first ? first.id : "") };
+    // A költséghely szerinti kimutatásból a költséghely-nyomtatás nyílik meg.
+    const center = this._view === "reports" && this._rep.mode !== "month" && [this._rep.group_by, this._rep.then_by].includes("cost_center");
+    this._dlg = { type: "print", form: center ? "center" : acc || this._view === "tx" || this._accOpen ? "cashbook" : "journal", center: "", detail: "sum", account_id: acc || this._lastAccount || this._boot.last_account_id || (first ? first.id : "") };
     this._render();
   }
 
   _dialogPrint(d) {
     const book = d.form === "cashbook";
+    const center = d.form === "center";
     const file = this._printer.needsPdf();
     return `<div class="overlay"><div class="dlg"><h2>Nyomtatás</h2>
-      <label>Elrendezés<select data-prn="form">${this._mapOptions({ cashbook: "Pénztárkönyv (egy számla)", journal: "Naplófőkönyv (minden számla)" }, d.form)}</select></label>
+      <label>Elrendezés<select data-prn="form">${this._mapOptions({ cashbook: "Pénztárkönyv (egy számla)", journal: "Naplófőkönyv (minden számla)", center: "Költséghely / projekt" }, d.form)}</select></label>
       ${book ? `<label>Számla<select data-prn="account_id">${this._options(this._boot.accounts, d.account_id)}</select></label>` : ""}
-      <div class="s">${book ? "A számla bevételei és kiadásai időrendben, futó egyenleggel. Álló A4." : "Minden bizonylat, számlánként Tartozik és Követel oszloppal, a kiadás kategóriánként. Fekvő A4."}</div>
+      ${center ? `<label>Költséghely (projekt)<select data-prn="center"><option value="">Mind</option>${this._options(this._boot.cost_centers, d.center)}<option value="none" ${d.center === "none" ? "selected" : ""}>Költséghely nélkül</option></select></label>
+      <label>Részletesség<select data-prn="detail">${this._mapOptions({ sum: "Összesítő (kategóriánként)", rows: "Tételes (minden tétel)" }, d.detail)}</select></label>` : ""}
+      <div class="s">${center ? "Bevétel és kiadás költséghelyenként, a végén összesen. Álló A4." : book ? "A számla bevételei és kiadásai időrendben, futó egyenleggel. Álló A4." : "Minden bizonylat, számlánként Tartozik és Követel oszloppal, a kiadás kategóriánként. Fekvő A4."}</div>
       <div><div class="s" style="margin-bottom:6px">Időszak: ${esc(this._printer.rangeText(...this._perRange("prn")))}</div>${this._periodBar("prn", true)}</div>
       <div class="actions"><button class="btn" data-act="dlg-close">Mégse</button>
         <button class="btn primary" data-act="print-go" ${d.busy ? "disabled" : ""}>${d.busy ? "Készül…" : file ? "PDF készítése" : "Nyomtatás"}</button></div></div></div>`;
@@ -2865,9 +2870,14 @@ class HuPenzugyekPanel extends HTMLElement {
     this._render();
     try {
       const book = d.form === "cashbook";
-      const data = await this._api(book ? "print_cashbook" : "print_journal", { date_from: from, date_to: to, ...(book ? { account_id: idOrNull(d.account_id) } : {}) });
-      if (!data.rows.length) throw new Error("Ebben az időszakban nincs nyomtatható bizonylat.");
-      const sheet = book ? P.cashbook(data) : P.journal(data);
+      const center = d.form === "center";
+      const data = await this._api(book ? "print_cashbook" : center ? "print_centers" : "print_journal", {
+        date_from: from,
+        date_to: to,
+        ...(book ? { account_id: idOrNull(d.account_id) } : center ? { cost_center_id: d.center || null } : {}),
+      });
+      if (!(data.rows || data.groups).length) throw new Error("Ebben az időszakban nincs nyomtatható bizonylat.");
+      const sheet = book ? P.cashbook(data) : center ? P.centers(data, d.detail === "rows") : P.journal(data);
       if (P.needsPdf()) {
         const { blob, pages } = await P.pdf(sheet);
         P.save(blob, sheet.name);

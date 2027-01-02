@@ -77,6 +77,36 @@ def test_journal_balances_and_matches_report(base):
     assert r["rows"][-1]["other"] == ["kategória nélkül"] and r["categories"][-1] == "Egyéb"
 
 
+def test_cost_center_print(base):
+    fill(base)
+    for name in ("Kert", "Autó"):
+        base.call("master_save", {"table": "cost_centers", "name": name})
+    cc = {x["name"]: x["id"] for x in base.call("bootstrap")["cost_centers"]}
+
+    def split(day, kind, account, *lines):
+        base.call("tx_save", {"tx": {"kind": kind, "date": day, "account_id": base.acc[account], "amount": sum(a for a, _, _ in lines), "note": "bizonylat",
+                                     "lines": [{"amount": a, "category_id": base.cat.get(c), "cost_center_id": cc.get(n), "note": "sor"} for a, c, n in lines]}})
+
+    split("2026-12-07", "expense", "Bank", (700, "Ruha", "Kert"), (300, "Étel", "Autó"))
+    split("2026-12-08", "expense", "Euró", (2, "Étel", "Kert"))
+    split("2026-12-09", "income", "Bank", (250, None, "Kert"))
+    split("2027-01-09", "expense", "Bank", (9999, None, "Kert"))
+    r = base.call("print_centers", DEC)
+    assert [(g["name"], g["income"], g["expense"]) for g in r["groups"]] == [("Kert", 250, 1500), ("Autó", 0, 300), ("", 5000, 1550)]
+    assert [(c["name"], c["count"], c["expense"]) for c in r["groups"][0]["categories"]] == [("Étel", 1, 800), ("Ruha", 1, 700), ("", 1, 0)]
+    assert r["groups"][0]["rows"][0] == {"date": "2026-12-07", "partner": "", "note": "bizonylat – sor", "category": "Ruha", "income": 0, "expense": 700}
+    assert r["foreign"] and not r["single"] and not r["missing_rates"]
+    for kind in ("income", "expense"):                                        # a Kimutatások fülön ugyanennyi
+        rep = base.call("report", {"group_by": "cost_center", "kind": kind, "currency": "ALL", **DEC})
+        assert r[kind] == rep["total"] == sum(g[kind] for g in r["groups"])
+    one = base.call("print_centers", {"cost_center_id": str(cc["Autó"]), **DEC})
+    assert one["single"] and [(g["name"], g["expense"]) for g in one["groups"]] == [("Autó", 300)] and not one["foreign"]
+    assert [g["id"] for g in base.call("print_centers", {"cost_center_id": "none", **DEC})["groups"]] == [None]
+    for bad in (999, "x"):
+        with pytest.raises(db.ValidationError):
+            base.call("print_centers", {"cost_center_id": bad, **DEC})
+
+
 def test_journal_groups_the_smaller_ones(base):
     fill(base)
     for n in range(4):

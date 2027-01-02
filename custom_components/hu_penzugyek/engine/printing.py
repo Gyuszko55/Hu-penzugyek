@@ -1,4 +1,4 @@
-"""Nyomtatható könyvek: pénztárkönyv (egy számla) és naplófőkönyv (minden számla) adatai."""
+"""Nyomtatható könyvek: pénztárkönyv (egy számla), naplófőkönyv (minden számla) és költséghely-kimutatás adatai."""
 
 from __future__ import annotations
 
@@ -22,7 +22,22 @@ _MOVES = """
 
 
 class Printing:
-    """Pénztárkönyv és naplófőkönyv."""
+    """Pénztárkönyv, naplófőkönyv és költséghely-kimutatás."""
+
+    def _print_rate(self, accounts: dict[int, Any]) -> Any:
+        """(számla, nap) → az érvényes árfolyam a fő pénznemre; ha csak későbbi van, a legkorábbi (mint a kimutatásokban)."""
+        rates: dict[str, list[tuple[str, float]]] = {}
+        for r in self._q("SELECT currency, date, rate FROM rates ORDER BY date"):
+            rates.setdefault(r["currency"], []).append((r["date"], r["rate"]))
+
+        def rate(acc: int, day: str) -> float | None:
+            cur = accounts[acc]["currency"]
+            if cur == self._currency:
+                return 1.0
+            known = rates.get(cur)
+            return None if not known else next((v for d, v in reversed(known) if d <= day), known[0][1])
+
+        return rate
 
     def _balances_before(self, day: str) -> dict[int, int]:
         """Számlánként az egyenleg a megadott nap előtt."""
@@ -39,7 +54,7 @@ class Printing:
             args += [account, account]
         lines: dict[int, list[Any]] = {}
         for ln in self._q(
-            "SELECT l.transaction_id, l.category_id, l.amount FROM lines l"
+            "SELECT l.transaction_id, l.category_id, l.cost_center_id, l.amount, l.note FROM lines l"
             f" JOIN transactions t ON t.id = l.transaction_id WHERE {where} ORDER BY l.id", args):
             lines.setdefault(ln["transaction_id"], []).append(ln)
         rows = self._q(
@@ -95,17 +110,7 @@ class Printing:
         accounts = {r["id"]: r for r in self._q("SELECT * FROM accounts ORDER BY position, id")}
         info = self._cat_info()
         cats = {r["id"]: r["name"] for r in self._q("SELECT id, name FROM categories")}
-        rates: dict[str, list[tuple[str, float]]] = {}
-        for r in self._q("SELECT currency, date, rate FROM rates ORDER BY date"):
-            rates.setdefault(r["currency"], []).append((r["date"], r["rate"]))
-
-        def rate(acc: int, day: str) -> float | None:
-            """A napon érvényes árfolyam; ha csak későbbi van, a legkorábbi (mint a kimutatásokban)."""
-            cur = accounts[acc]["currency"]
-            if cur == self._currency:
-                return 1.0
-            known = rates.get(cur)
-            return None if not known else next((v for d, v in reversed(known) if d <= day), known[0][1])
+        rate = self._print_rate(accounts)
 
         booked = []
         skipped: set[str] = set()
@@ -198,4 +203,60 @@ class Printing:
             "opening": [_from_minor(v) for v in sums["opening"]], "closing": [_from_minor(v) for v in sums["closing"]],
             "diff": [_from_minor(v) for v in diff], "debit": _from_minor(debit), "credit": _from_minor(credit),
             "missing_rates": sorted(skipped), "foreign": any(accounts[a]["currency"] != self._currency for a in used),
+        }
+
+    def _print_centers(self, date_from: str, date_to: str, cost_center_id: Any = None) -> dict[str, Any]:
+        """Bevétel és kiadás költséghelyenként, a fő pénznemben: kategóriánként összesítve és tételesen is.
+
+        cost_center_id: egy költséghely, „none”: a költséghely nélküli tételek, üresen mind. Az átvezetés nem tétel.
+        """
+        start, end = (d.isoformat() for d in self._check_range(date_from, date_to))
+        names = {r["id"]: r["name"] for r in self._q("SELECT id, name FROM cost_centers")}
+        every = cost_center_id in (None, "")
+        only = None if every or cost_center_id == "none" else _opt_int(cost_center_id)
+        if only is None and not every and cost_center_id != "none" or only is not None and only not in names:
+            raise ValidationError("A megadott költséghely nem létezik.")
+        accounts = {r["id"]: r for r in self._q("SELECT * FROM accounts")}
+        info, rate = self._cat_info(), self._print_rate(accounts)
+        skipped: set[str] = set()
+        foreign = False
+        found: dict[Any, list[dict[str, Any]]] = {}
+        for t, lines in self._print_rows(start, end):
+            if t["kind"] == "transfer":
+                continue
+            parts = [(ln["cost_center_id"], ln["category_id"], ln["amount"], ln["note"]) for ln in lines]
+            if rest := t["amount"] - sum(ln["amount"] for ln in lines):
+                parts.append((None, None, rest, ""))
+            parts = [p for p in parts if every or p[0] == only]
+            factor = rate(t["account_id"], t["date"])
+            if parts and factor is None:
+                skipped.add(accounts[t["account_id"]]["currency"])
+                continue
+            foreign = foreign or bool(parts) and accounts[t["account_id"]]["currency"] != self._currency
+            for center, cat, value, note in parts:
+                found.setdefault(center, []).append({
+                    "date": t["date"], "partner": t["partner"] or "", "note": " – ".join(x for x in (t["note"], note) if x),
+                    "category": info[cat]["path"] if cat in info else "", "kind": t["kind"], "value": round(value * factor),
+                })
+
+        def sums(rows: list[dict[str, Any]]) -> dict[str, float]:
+            return {k: _from_minor(sum(r["value"] for r in rows if r["kind"] == k)) for k in ("income", "expense")}
+
+        groups = []
+        for center, rows in found.items():
+            cats: dict[str, list[dict[str, Any]]] = {}
+            for r in rows:
+                cats.setdefault(r["category"], []).append(r)
+            groups.append({
+                "id": center, "name": names.get(center) or "", **sums(rows),
+                "categories": sorted(({"name": k, "count": len(v), **sums(v)} for k, v in cats.items()),
+                                     key=lambda c: (-c["expense"], -c["income"], c["name"])),
+                "rows": [{**{k: r[k] for k in ("date", "partner", "note", "category")},
+                          **{k: _from_minor(r["value"]) if r["kind"] == k else 0 for k in ("income", "expense")}} for r in rows],
+            })
+        groups.sort(key=lambda g: (g["id"] is None, -g["expense"], -g["income"], g["name"]))
+        return {
+            "currency": self._currency, "date_from": start, "date_to": end, "single": not every,
+            "groups": groups,
+            **sums([r for rows in found.values() for r in rows]), "missing_rates": sorted(skipped), "foreign": foreign,
         }

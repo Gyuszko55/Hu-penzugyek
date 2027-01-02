@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 1.9.0
+Verzió: 1.10.0
 
 ## Képernyőképek
 
@@ -63,8 +63,9 @@ szélén lévő ház ikon pedig visszahoz ide. Az Ütemezések csempén piros sz
 6. **Kimutatások** fül, **Csoportosítás** nézet: időszak, típus, csoportosítás (főkategória, kategória, költséghely, partner,
    hely, számla, hónap), második szintű bontás, számlaszűrő, pénznemválasztó,
    összehasonlítás az előző időszakkal, havi bontás táblázatban.
-7. **Nyomtatás** gomb (Bizonylatok, Kimutatások, megnyitott számla): **pénztárkönyv** egy számláról vagy **naplófőkönyv**
-   minden számláról, a választott időszakra. Számítógépen nyomtatási ablak, telefonon PDF-fájl.
+7. **Nyomtatás** gomb (Bizonylatok, Kimutatások, megnyitott számla): **pénztárkönyv** egy számláról, **naplófőkönyv**
+   minden számláról vagy **költséghely-kimutatás** (egy projekt vagy mind; összesítve vagy tételesen), a választott
+   időszakra. Számítógépen nyomtatási ablak, telefonon PDF-fájl.
 
 ## Együttműködés a Rezsikövetővel
 
@@ -400,7 +401,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel; utánuk a Rezsikövető lejárt, ma esedékes és könyvelésre váró számláit.
 
-## Ismert korlátok (1.9.0)
+## Ismert korlátok (1.10.0)
 
 - **Mi van gépi teszttel ellenőrizve, és mi nincs.** A számolás, a mentés, a visszaállítás, az
   importálás és a régi adatbázisok frissítése automatikus teszteken fut. A Home Assistanttal való
