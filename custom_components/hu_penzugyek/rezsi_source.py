@@ -122,7 +122,9 @@ async def async_snapshot(hass: Any) -> dict[str, Any]:
         homes = []
         for home in data.get("haztartasok") or []:
             statement = await _ask(hass, f"{REZSI_DOMAIN}/szamla_kimutatas", entry_id=home["entry_id"])
-            homes.append(slim_home(home, statement))
+            # Indulás után az első számolásig a fizetések hiányosak: az ilyen háztartás még nem számít betöltöttnek.
+            if statement.get("kesz") is not False:
+                homes.append(slim_home(home, statement))
     except Exception as err:  # noqa: BLE001 – a másik integráció hibája nem állíthatja meg a pénzügyeket
         _LOGGER.debug("A Rezsikövető adatai most nem olvashatók", exc_info=True)
         return {"status": "unavailable", "error": str(err) or type(err).__name__}

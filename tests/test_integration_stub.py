@@ -302,7 +302,7 @@ def test_payment_goes_to_rezsikoveto_and_is_retried(integration, tmp_path):
 
         def statement(hass, connection, msg):
             day = state["day"]
-            connection.send_result(msg["id"], {"nev": "Ház", "fiokok": [{"sid": "v", "nev": "Víz", "kozmu": "viz", "szolgaltato": "Vízmű", "szamlak": [
+            connection.send_result(msg["id"], {"nev": "Ház", "kesz": state.get("ready", True), "fiokok": [{"sid": "v", "nev": "Víz", "kozmu": "viz", "szolgaltato": "Vízmű", "szamlak": [
                 {"sorszam": "SZ:1", "kelte": "2027-01-02", "hatarido": "2027-01-20", "penztar_jelleg": "kifizetve" if day else "nyitott", "penztar_osszeg": 8000,
                  "fizetes": {"fizetve": bool(day), "datum": day, "hatarido": "2027-01-20"}}],
                 "varhato": [{"azon": "V-2027-02", "kelte": "2027-02-02", "hatarido": "2027-02-20", "osszeg": 8000, "forras": "meres"}]}]})
@@ -342,6 +342,12 @@ def test_payment_goes_to_rezsikoveto_and_is_retried(integration, tmp_path):
         await call("tx_save", {"tx": {**tx, "id": ident, "date": "2027-01-13"}})
         await integration.hourly["func"](None)
         assert sent[1:] == [("SZ:1", True, "2027-01-13")]                      # egyszer
+        # a Rezsikövető újraindult, és még számol: a hiányos állapota nem visszavonás
+        state.update(ready=False, day=None)
+        await integration.hourly["func"](None)
+        assert hass.data["hu_penzugyek"]["runtime"].db.call("ext_items")["notices"] == []
+        state.update(ready=True, day="2027-01-13")
+        await integration.hourly["func"](None)
         await call("tx_delete", {"id": ident})
         assert sent[2:] == [("SZ:1", None, None)]
         # a még meg nem érkezett számla: a másik oldal hibája nem akasztja meg a programot, később újra próbálja
