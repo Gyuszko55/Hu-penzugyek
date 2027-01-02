@@ -1,5 +1,12 @@
 # Változások
 
+## 1.11.0
+
+- **Bizonylatok szűrése:** a tölcsér gomb ablakot nyit, ahol időszakra, számlára, típusra (kiadás, bevétel, átvezetés),
+  kategóriára (az alkategóriáival együtt), partnerre, költséghelyre, helyre, pénznemre, állapotra és felosztásra is
+  szűrhetsz, egyszerre többre is. Kereshetők a „nincs megadva” tételek is, pl. a kategória nélküliek.
+- A lista fölött látszik, mi van beállítva, és egy gombbal törölhető. Az exportálás is a szűrt listát menti.
+
 ## 1.10.1
 
 - **Tömörebb bizonylatlista:** a tételek közti választóvonal előtt és után alig marad hely, így több fér a képernyőre.

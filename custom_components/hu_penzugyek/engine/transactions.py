@@ -242,7 +242,15 @@ class Transactions:
         search: str | None = None,
         limit: int = 200,
         offset: int = 0,
+        kind: str | None = None,
+        status: str | None = None,
+        currency: str | None = None,
+        split: str | None = None,
     ) -> list[dict[str, Any]]:
+        """Bizonylatok a szűrők szerint. A partner, kategória, költséghely és hely „none” értéke: nincs megadva.
+
+        A kategória az alkategóriáival együtt számít; kind: „no_transfer” is lehet; split: „yes” vagy „no”.
+        """
         where, args = [], []
         if date_from:
             where.append("t.date >= ?")
@@ -253,22 +261,38 @@ class Transactions:
         if acc := _opt_int(account_id):
             where.append("(t.account_id = ? OR t.to_account_id = ?)")
             args += [acc, acc]
-        if par := _opt_int(partner_id):
-            where.append("t.partner_id = ?")
-            args.append(par)
-        if loc := _opt_int(location_id):
-            where.append("t.location_id = ?")
-            args.append(loc)
-        if cat := _opt_int(category_id):
-            where.append(
-                "EXISTS (SELECT 1 FROM lines x WHERE x.transaction_id = t.id AND x.category_id = ?)"
-            )
-            args.append(cat)
-        if cc := _opt_int(cost_center_id):
-            where.append(
-                "EXISTS (SELECT 1 FROM lines x WHERE x.transaction_id = t.id AND x.cost_center_id = ?)"
-            )
-            args.append(cc)
+        for column, value in (("partner_id", partner_id), ("location_id", location_id)):
+            if value == "none":
+                where.append(f"t.{column} IS NULL AND t.kind <> 'transfer'")
+            elif wanted := _opt_int(value):
+                where.append(f"t.{column} = ?")
+                args.append(wanted)
+        for column, value in (("category_id", category_id), ("cost_center_id", cost_center_id)):
+            if value == "none":
+                where.append(
+                    f"t.kind <> 'transfer' AND (EXISTS (SELECT 1 FROM lines x WHERE x.transaction_id = t.id AND x.{column} IS NULL)"
+                    " OR NOT EXISTS (SELECT 1 FROM lines x WHERE x.transaction_id = t.id))"
+                )
+            elif wanted := _opt_int(value):
+                ids = self._cat_descendants([wanted]) or [wanted] if column == "category_id" else [wanted]
+                where.append(
+                    "EXISTS (SELECT 1 FROM lines x WHERE x.transaction_id = t.id"
+                    f" AND x.{column} IN ({','.join('?' * len(ids))}))"
+                )
+                args += ids
+        if kind == "no_transfer":
+            where.append("t.kind <> 'transfer'")
+        elif kind:
+            where.append("t.kind = ?")
+            args.append(kind)
+        if status:
+            where.append("t.status = ?")
+            args.append(status)
+        if currency:
+            where.append("(a.currency = ? OR ta.currency = ? OR t.orig_currency = ?)")
+            args += [currency] * 3
+        if split in ("yes", "no"):
+            where.append(f"(SELECT COUNT(*) FROM lines x WHERE x.transaction_id = t.id) {'>' if split == 'yes' else '<='} 1")
         if search and search.strip():
             where.append(
                 "(t.note LIKE ? OR p.name LIKE ? OR EXISTS (SELECT 1 FROM lines x"
