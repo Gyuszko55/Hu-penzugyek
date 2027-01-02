@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -17,8 +18,8 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.helpers.event import async_call_later, async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -37,13 +38,14 @@ from .const import (
     VERSION,
 )
 from .db import ADMIN_METHODS, API_METHODS, INTERNAL_METHODS, WRITE_METHODS, Database, ValidationError
-from .rezsi_source import async_snapshot
+from .rezsi_source import SIGNAL_CHANGED, async_send, async_snapshot
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR]
 NOTIFICATION_ID = f"{DOMAIN}_due"
 SERVICE_ADD = "add_transaction"
+REZSI_DELAY = 2  # másodperc: a Rezsikövető jelzése után ennyit várunk
 DAILY_HOUR = 8  # a napi mentés és értesítés órája
 SERVICE_ADD_SCHEMA = vol.Schema(
     {
@@ -72,6 +74,8 @@ class Runtime:
     allow_non_admin: bool
     notify_service: str
     amount_sensors: bool = True
+    # A Rezsikövetővel egyszerre egy egyeztetés folyjon: a küldés utáni állapotot csak utána szabad olvasni.
+    link_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 def _runtime(hass: HomeAssistant) -> Runtime | None:
@@ -196,6 +200,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(async_track_time_change(hass, _daily, hour=DAILY_HOUR, minute=0, second=0))
     # Óránként, de nem egész órakor (akkor fut a legtöbb más automatizmus).
     entry.async_on_unload(async_track_time_change(hass, _hourly, minute=17, second=0))
+
+    pending: list[Any] = []
+
+    async def _rezsi_changed(_now: Any = None) -> None:
+        pending.clear()
+        if await _async_sync_rezsi(hass):
+            await _async_refresh(hass)
+
+    @callback
+    def _rezsi_signal(*_args: Any) -> None:
+        """A Rezsikövetőben változott valami: kis várakozással, hogy több gyors jelzésből egy egyeztetés legyen."""
+        if not pending:
+            pending.append(async_call_later(hass, REZSI_DELAY, _rezsi_changed))
+
+    @callback
+    def _cancel_pending() -> None:
+        while pending:
+            pending.pop()()
+
+    entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_CHANGED, _rezsi_signal))
+    entry.async_on_unload(_cancel_pending)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     entry.async_on_unload(async_at_started(hass, _started))
 
@@ -220,7 +245,40 @@ async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def _async_sync_rezsi(hass: HomeAssistant) -> bool:
-    """A Rezsikövető friss adatainak átvétele; igaz, ha emiatt változott, mely saját ütemezések számítanak."""
+    """Egyeztetés a Rezsikövetővel mindkét irányban; igaz, ha emiatt itt bármi változott.
+
+    Előbb a friss állapotot vesszük át, aztán elküldjük, amit itt változtattak (kifizetve, új dátum, törölt bizonylat),
+    és a küldés utáni állapotot újra átvesszük. Ami nem küldhető el, az a következő egyeztetésre marad.
+    """
+    runtime = _runtime(hass)
+    if runtime is None:
+        return False
+    async with runtime.link_lock:
+        changed = await _async_take_rezsi(hass)
+        if await _async_push_rezsi(hass):
+            await _async_take_rezsi(hass)
+            changed = True
+    return changed
+
+
+async def _async_push_rezsi(hass: HomeAssistant) -> bool:
+    """Az itt megváltozott fizetések elküldése; igaz, ha volt mit."""
+    if (runtime := _runtime(hass)) is None:
+        return False
+    sent = False
+    for item in await hass.async_add_executor_job(runtime.db.call, "ext_pending"):
+        try:
+            ok = await async_send(hass, item)
+        except Exception as err:  # noqa: BLE001 – a Rezsikövető nélkül is működnie kell mindennek
+            _LOGGER.info("A fizetés most nem küldhető el a Rezsikövetőnek, később újrapróbáljuk: %s", str(err) or type(err).__name__)
+            continue
+        await hass.async_add_executor_job(runtime.db.call, "ext_sent", {"key": item["key"], "day": item["day"], "ok": ok})
+        sent = True
+    return sent
+
+
+async def _async_take_rezsi(hass: HomeAssistant) -> bool:
+    """A Rezsikövető friss adatainak átvétele; igaz, ha emiatt itt változott valami."""
     snapshot = await async_snapshot(hass)
     runtime = _runtime(hass)
     if runtime is None:
@@ -230,6 +288,7 @@ async def _async_sync_rezsi(hass: HomeAssistant) -> bool:
     except Exception:  # noqa: BLE001 – a Rezsikövető nélkül is működnie kell mindennek
         _LOGGER.exception("A Rezsikövető adatainak feldolgozása nem sikerült")
         return False
+    _async_fire_events(hass)
     return bool(result["changed"])
 
 
@@ -363,18 +422,32 @@ async def ws_call(
 
 
 @callback
-def _async_after_write(hass: HomeAssistant) -> None:
-    """Módosítás után a szenzorok és az értesítés frissítése."""
-    runtime = _runtime(hass)
-    if runtime is None:
+def _async_fire_events(hass: HomeAssistant) -> None:
+    """A módosítások eseményként is megjelennek, automatizmusok indíthatók róluk."""
+    if (runtime := _runtime(hass)) is not None:
+        for kind, data in runtime.db.pop_events():
+            hass.bus.async_fire(f"{DOMAIN}_{kind}", data)
+
+
+async def _async_refresh(hass: HomeAssistant) -> None:
+    """A szenzorok és az értesítés frissítése."""
+    if (runtime := _runtime(hass)) is None:
         return
-    # A módosítások eseményként is megjelennek, automatizmusok indíthatók róluk.
-    for kind, data in runtime.db.pop_events():
-        hass.bus.async_fire(f"{DOMAIN}_{kind}", data)
+    await runtime.coordinator.async_refresh()
+    async_dispatcher_send(hass, SIGNAL_UPDATED)
+    await _async_notify_due(hass, push=False)
 
-    async def _refresh() -> None:
-        await runtime.coordinator.async_refresh()
-        async_dispatcher_send(hass, SIGNAL_UPDATED)
-        await _async_notify_due(hass, push=False)
 
-    hass.async_create_task(_refresh())
+@callback
+def _async_after_write(hass: HomeAssistant) -> None:
+    """Módosítás után: események, a fizetés továbbítása a Rezsikövetőnek, szenzorok és értesítés."""
+    if (runtime := _runtime(hass)) is None:
+        return
+    _async_fire_events(hass)
+
+    async def _follow() -> None:
+        if await hass.async_add_executor_job(runtime.db.call, "ext_pending"):
+            await _async_sync_rezsi(hass)
+        await _async_refresh(hass)
+
+    hass.async_create_task(_follow())

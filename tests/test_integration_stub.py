@@ -290,6 +290,70 @@ def test_rezsikoveto_works_without_open_panel(integration, tmp_path):
     run(scenario())
 
 
+def test_payment_goes_to_rezsikoveto_and_is_retried(integration, tmp_path):
+    """A bizonylat fizetési napja, javítása és törlése a háttérből megy a Rezsikövetőnek; hiba után újra."""
+    async def scenario():
+        hass, entry = FakeHass(tmp_path), FakeEntry()
+        hass.rezsi_entries = [types.SimpleNamespace(entry_id="h1", disabled_by=None)]
+        sent, state = [], {"day": None, "fail": True}
+
+        def data(hass, connection, msg):
+            connection.send_result(msg["id"], {"haztartasok": [{"entry_id": "h1", "nev": "Ház", "fiokok": [{"sid": "v", "nev": "Víz", "kategoria": "rezsi"}]}]})
+
+        def statement(hass, connection, msg):
+            day = state["day"]
+            connection.send_result(msg["id"], {"nev": "Ház", "fiokok": [{"sid": "v", "nev": "Víz", "kozmu": "viz", "szolgaltato": "Vízmű", "szamlak": [
+                {"sorszam": "SZ:1", "kelte": "2027-01-02", "hatarido": "2027-01-20", "penztar_jelleg": "kifizetve" if day else "nyitott", "penztar_osszeg": 8000,
+                 "fizetes": {"fizetve": bool(day), "datum": day, "hatarido": "2027-01-20"}}],
+                "varhato": [{"azon": "V-2027-02", "kelte": "2027-02-02", "hatarido": "2027-02-20", "osszeg": 8000, "forras": "meres"}]}]})
+
+        def pay(hass, connection, msg):
+            if state["fail"]:
+                connection.send_error(msg["id"], "nincs_otthon", "Nincs ilyen otthon.")
+                return
+            sent.append((msg["sorszam"], msg["fizetve"], msg["datum"]))
+            state["day"] = msg["datum"]
+            connection.send_result(msg["id"], {"ok": True})
+
+        def advance(hass, connection, msg):
+            connection.async_handle_exception(msg, ValueError("hiba a másik oldalon"))
+
+        hass.data["websocket_api"] = {"hu_rezsi/adatok": (data, None), "hu_rezsi/szamla_kimutatas": (statement, None),
+                                      "hu_rezsi/fizetes": (pay, None), "hu_rezsi/varhato_fizetes": (advance, None)}
+        await integration.async_setup_entry(hass, entry)
+        conn, count = FakeConnection(), iter(range(1, 99))
+
+        async def call(method, params=None):
+            ident = next(count)
+            await integration.ws_call(hass, conn, {"id": ident, "method": method, "params": params or {}})
+            await hass.settle()
+            assert ident not in conn.errors, conn.errors
+            return conn.results[ident]
+
+        await integration.hourly["func"](None)
+        account = (await call("account_save", {"name": "Bank"}))["id"]
+        tx = {"kind": "expense", "date": "2027-01-14", "account_id": account, "amount": 8000, "partner_name": "Vízmű", "lines": [{"amount": 8000}]}
+        ident = (await call("tx_save", {"tx": tx}))["id"]
+        await call("ext_book", {"key": "h1:v:SZ:1", "tx_id": ident, "link_key": "h1:v"})
+        assert sent == []                                                      # épp nem elérhető: nem vész el
+        state["fail"] = False
+        await integration.hourly["func"](None)
+        assert sent == [("SZ:1", True, "2027-01-14")]
+        await call("tx_save", {"tx": {**tx, "id": ident, "date": "2027-01-13"}})
+        await integration.hourly["func"](None)
+        assert sent[1:] == [("SZ:1", True, "2027-01-13")]                      # egyszer
+        await call("tx_delete", {"id": ident})
+        assert sent[2:] == [("SZ:1", None, None)]
+        # a még meg nem érkezett számla: a másik oldal hibája nem akasztja meg a programot, később újra próbálja
+        ahead = (await call("tx_save", {"tx": tx}))["id"]
+        await call("ext_book", {"key": "h1:v:V-2027-02", "tx_id": ahead, "link_key": "h1:v"})
+        runtime = hass.data["hu_penzugyek"]["runtime"]
+        assert [p["expected"] for p in runtime.db.call("ext_pending")] == [True] and len(sent) == 3
+        await integration.async_unload_entry(hass, entry)
+
+    run(scenario())
+
+
 def test_service_needs_panel_permission_and_missed_daily_job_is_made_up(integration, tmp_path):
     async def scenario():
         hass, entry = FakeHass(tmp_path), FakeEntry()

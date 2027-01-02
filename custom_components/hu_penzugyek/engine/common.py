@@ -24,8 +24,9 @@ TX_STATUSES = ("PN", "UR", "CL", "RC")
 
 
 # rezsi_home: a Rezsikövető figyelembe vett háztartása (entry_id), hiányában mind;
-# rezsi_from: az ettől a naptól kifizetett számlákat kínáljuk könyvelésre
-SETTING_KEYS = ("rezsi_home", "rezsi_from")
+# rezsi_from: az ettől a naptól kifizetett számlákat kínáljuk könyvelésre;
+# rezsi_auto: „0”: az ott kifizetett számla bizonylata nem készül el magától
+SETTING_KEYS = ("rezsi_home", "rezsi_from", "rezsi_auto")
 
 
 MASTER_TABLES = ("partners", "cost_centers", "categories", "locations")

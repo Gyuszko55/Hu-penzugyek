@@ -1,5 +1,20 @@
 # Változások
 
+## 1.9.0
+
+Kétirányú kapcsolat a Rezsikövetővel (**Rezsikövető 2.18.0 kell hozzá**; régebbivel az eddigiek működnek):
+
+- **Mindegy, hol jelölöd a fizetést:** a másik program is megkapja, dátummal együtt. Később a dátum javítása is átmegy.
+- **Törölt bizonylat:** a számla a Rezsikövetőben újra fizetendő lesz. Ha ott vonod vissza a fizetést, itt a program
+  megkérdezi, törlöd-e a bizonylatot.
+- **Magától elkészülő bizonylat:** ha egy fióknál már könyveltél, a Rezsikövetőben kifizetett következő számlájáról a
+  bizonylat magától elkészül, ugyanarra a számlára és kategóriára. A Törzsadatok fülön kikapcsolható. Ami a frissítéskor
+  már könyvelésre várt, az kézi marad.
+- **Kifizettem:** a még meg nem érkezett, várható számla is kifizetettnek jelölhető. Amikor a számla megjön, a fizetés
+  rákerül; ha más az összege, a program szól. A várható sor azt is mutatja, miből számolta a Rezsikövető.
+- Ha a Rezsikövető épp nem érhető el, a program megjegyzi a változást, és később küldi el.
+- A Rezsikövető változásai pár másodperc alatt megjelennek, nem óránként.
+
 ## 1.8.1
 
 - **Ikon:** a programnak saját ikonja van a Home Assistantban és a HACS-ben.

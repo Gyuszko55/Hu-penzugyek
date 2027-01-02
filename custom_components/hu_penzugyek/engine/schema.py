@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -177,6 +177,16 @@ CREATE TABLE IF NOT EXISTS ext_booked (
 );
 CREATE TABLE IF NOT EXISTS ext_skipped (
     key TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS ext_manual (
+    key TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS ext_agreed (
+    key TEXT PRIMARY KEY,
+    tx_on TEXT,
+    ext_on TEXT,
+    withdrawn INTEGER NOT NULL DEFAULT 0,
+    prepaid INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS ext_links (
     key TEXT PRIMARY KEY,

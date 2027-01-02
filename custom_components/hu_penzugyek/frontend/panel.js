@@ -109,6 +109,8 @@ const MONTH_SHORT = ["jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl
 const NONE = "(nincs megadva)";
 // Az ütemezéseknél és a Rezsikövető fizetendőinél ennyi napra előre látszanak a tételek (a lejártak mindig).
 const HORIZON_DAYS = 30;
+// Miből számolta a Rezsikövető a még meg nem érkezett számlát.
+const BASIS = { meres: "mérésből", diktalas: "diktálásból", atalany: "átalányból", fix: "ütemezés szerint", elszamolas: "éves elszámolás" };
 // Fizetési állapot a Financisto szerint; a listában a sor bal szélén színes sáv jelzi.
 const STATUS = {
   UR: "○ Nem egyeztetett",
@@ -334,6 +336,7 @@ const STYLE = `
   .pos { color:var(--success-color, #43a047); }
   .sum { font-weight:600; }
   .badge { font-size:11.5px; padding:1px 7px; border-radius:9px; background:var(--divider-color); white-space:nowrap; }
+  .btnrow { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
   .badge.late { background:var(--error-color, #db4437); color:#fff; }
   .badge.due { background:var(--warning-color, #ffa600); color:#000; }
   button.btn { border:1px solid var(--divider-color); background:none; color:var(--primary-text-color);
@@ -3458,7 +3461,7 @@ class HuPenzugyekPanel extends HTMLElement {
       payload.date = v.date;
       payload.voucher = v.kind === "expense" && num(v.voucher_amount) ? { account_id: idOrNull(this._voucherAccount() === NEW_VOUCHER ? null : this._voucherAccount()), amount: num(v.voucher_amount) } : null;
       const saved = await this._api("tx_save", { tx: payload });
-      if (d.ext) await this._bookExt(d.ext, saved.id, v.date);
+      if (d.ext) await this._bookExt(d.ext, saved.id);
       // Az új bizonylathoz kiválasztott csatolmányok most, az azonosító ismeretében kerülnek fel.
       for (const doc of d.pending || []) await this._api("doc_add", { tx_id: saved.id, name: doc.name, data_b64: doc.data_b64 });
       d.pending = [];
@@ -3517,6 +3520,8 @@ class HuPenzugyekPanel extends HTMLElement {
     return `<div class="card"><h2>Rezsikövető</h2>
       <label>Háztartás<select data-set="rezsi_home">${options}</select></label>
       <label>Kifizetett számlák könyvelése ettől a naptól<input type="date" data-set="rezsi_from" value="${esc(r.since || "")}"></label>
+      <label>A Rezsikövetőben kifizetett számla bizonylata<select data-set="rezsi_auto"><option value="">magától elkészül, ha a fióknál már könyveltél</option>
+        <option value="0" ${r.auto ? "" : "selected"}>mindig kézzel könyvelem</option></select></label>
       ${r.skipped ? `<div class="s">${r.skipped} számla „nem kell könyvelni” jelöléssel. <span class="link" data-act="rz-unskip">Visszaállítás</span></div>` : ""}${handled}
       <div class="s" style="margin-top:6px">Ennek a háztartásnak a fizetendő számlái jelennek meg az Ütemezett fülön. „Mind” esetén a Rezsikövető összes háztartása számít.</div>
       ${missing}</div>`;
@@ -3527,11 +3532,13 @@ class HuPenzugyekPanel extends HTMLElement {
     if (!r || r.error) return "";
     const open = r.items.filter((i) => i.state === "open" && !i.forced && !i.later);
     const paid = r.items.filter((i) => i.state === "paid" && !i.forced);
-    if (!open.length && !paid.length) return "";
+    const asks = (r.notices || []).length;
+    if (!open.length && !paid.length && !asks) return "";
     const late = open.filter((i) => i.due < this._boot.summary.today).length;
     const parts = [];
     if (open.length) parts.push(`${open.length} fizetendő számla${late ? `, ebből ${late} lejárt` : ""}`);
     if (paid.length) parts.push(`${paid.length} kifizetett számla könyvelésre vár`);
+    if (asks) parts.push(`${asks} kérdés vár válaszra`);
     return `<div class="card"><div class="row click" data-act="nav" data-view="sched">
       <div class="grow"><div class="t"><b>Rezsikövető</b></div><div class="s">${parts.join(" · ")}</div></div>
       <div class="amt">${this._money([...open, ...paid].reduce((a, i) => a + i.amount, 0), "HUF")}</div></div></div>`;
@@ -3551,11 +3558,13 @@ class HuPenzugyekPanel extends HTMLElement {
         it.state === "open"
           ? `${this._occStatus({ date: it.due, due: it.due, moved: false })} · ${esc(it.number)}`
           : it.state === "paid"
-            ? `kifizetve: ${esc(it.due)} · ${esc(it.number)}`
-            : `${esc(it.due)} · várható, a számla még nem érkezett meg`;
+            ? `kifizetve: ${esc(it.due)} · ${it.unbilled ? "a számla még nem érkezett meg" : esc(it.number)}`
+            : `${esc(it.due)} · várható${BASIS[it.basis] ? ` (${BASIS[it.basis]})` : ""}, a számla még nem érkezett meg`;
       const button =
         it.state === "expected"
-          ? `<span class="badge">várható</span>`
+          ? it.key
+            ? `<button class="btn" data-act="rz-confirm" data-i="${i}">Kifizettem</button>`
+            : `<span class="badge">várható</span>`
           : `<button class="btn ${it.state === "paid" || it.due <= this._boot.summary.today ? "primary" : ""}" data-act="rz-confirm" data-i="${i}">${it.state === "paid" ? "Könyvelés" : "Megerősítés"}</button>`;
       const notes = [];
       if (it.forced) notes.push("A saját ütemezésed számít helyette.");
@@ -3582,6 +3591,21 @@ class HuPenzugyekPanel extends HTMLElement {
           ${list.map(row).join("")}`;
         })
         .join("");
+    const asks = (r.notices || [])
+      .map((n) => {
+        const what = `${esc(n.name)}${n.number ? ` · ${esc(n.number)}` : ""}`;
+        return n.kind === "withdrawn"
+          ? `<div class="row"><div class="grow"><div class="t"><b>${what}</b></div>
+              <div class="s">A Rezsikövetőben visszavontad a fizetést, de a bizonylata itt még megvan: ${esc(n.date)}, ${M(n.amount)}. Törlöd?</div>
+              <div class="btnrow"><button class="btn danger" data-act="rz-drop" data-id="${n.tx_id}">Bizonylat törlése</button>
+              <button class="btn" data-act="rz-keep" data-key="${esc(n.key)}">Marad, ki van fizetve</button></div></div></div>`
+          : `<div class="row"><div class="grow"><div class="t"><b>${what}</b></div>
+              <div class="s">Megjött a számla, amelyet előre kifizettél. A fizetendő ${M(n.bill_amount)}, a bizonylaton ${M(n.amount)} áll.</div>
+              <div class="btnrow"><button class="btn" data-act="tx-edit" data-id="${n.tx_id}">Bizonylat javítása</button>
+              <button class="btn" data-act="rz-keep" data-key="${esc(n.key)}">Így jó</button></div></div></div>`;
+      })
+      .join("");
+    const askCard = asks ? `<div class="card"><h2>Döntésre vár</h2>${asks}</div>` : "";
     const groups = grouped(r.items.filter((i) => i.state !== "paid" && !i.later));
     // A 30 napon túl fizetendők, főleg a Rezsikövető által előre kiszámolt számlák.
     const later = r.items.filter((i) => i.later);
@@ -3602,7 +3626,7 @@ class HuPenzugyekPanel extends HTMLElement {
       r.all_homes.length > 1
         ? `<div class="s">Háztartás: <b>${esc(r.homes === 1 ? (r.all_homes.find((h) => h.entry_id === r.chosen) || {}).name : "mind")}</b> (a Törzsadatok fülön választható)</div>`
         : "";
-    return `${paidCard}<div class="card"><h2>Rezsikövető – fizetendők</h2>${scope}
+    return `${askCard}${paidCard}<div class="card"><h2>Rezsikövető – fizetendők</h2>${scope}
       <div class="s">A Rezsikövető ki nem fizetett számlái: a lejártak és a következő ${HORIZON_DAYS} napban esedékesek. Ami itt szerepel, ahhoz nem kell saját ütemezés.</div>
       ${groups || `<div class="empty">Nincs lejárt vagy ${HORIZON_DAYS} napon belül esedékes számla.</div>`}</div>${laterCard}`;
   }
@@ -3617,9 +3641,9 @@ class HuPenzugyekPanel extends HTMLElement {
       note: it.name !== it.partner ? it.name : "",
       lines: [{ category_id: it.category_id || "", cost_center_id: it.cost_center_id || "", amount: it.amount, note: "" }],
     });
-    this._dlg.title = `${it.state === "paid" ? "Könyvelés" : "Megerősítés"}: ${it.name}`;
+    this._dlg.title = `${{ paid: "Könyvelés", expected: "Előre kifizetve" }[it.state] || "Megerősítés"}: ${it.name}`;
     this._dlg.touched = false;
-    this._dlg.ext = { ...it, markPaid: it.state === "open" };
+    this._dlg.ext = { ...it, markPaid: true };
     this._render();
   }
 
@@ -3629,24 +3653,15 @@ class HuPenzugyekPanel extends HTMLElement {
       d.ext.state === "open"
         ? `<label class="check"><input type="checkbox" data-x="markPaid" ${d.ext.markPaid ? "checked" : ""}> Jelölje fizetettnek a Rezsikövetőben is</label>`
         : "";
-    return `<div class="s">Rezsikövető: ${esc(d.ext.account)} · ${esc(d.ext.number)}. Mentés után a számla eltűnik a fizetendők közül, a választott számla, kategória és költséghely pedig megjegyződik ehhez a fiókhoz.</div>${box}`;
+    const before = d.ext.unbilled
+      ? "a számla még nem érkezett meg. A Rezsikövető is kifizetettnek jelöli; amikor a számla megjön, a fizetés ezzel a dátummal rákerül"
+      : esc(d.ext.number);
+    return `<div class="s">Rezsikövető: ${esc(d.ext.account)} · ${before}. Mentés után a tétel eltűnik a fizetendők közül, a választott számla, kategória és költséghely pedig megjegyződik ehhez a fiókhoz.</div>${box}`;
   }
 
-  async _bookExt(ext, txId, paidOn) {
-    await this._api("ext_book", { key: ext.key, tx_id: txId, link_key: ext.link_key });
-    if (ext.state !== "open" || !ext.markPaid) return;
-    try {
-      await this._hass.callWS({
-        type: "hu_rezsi/fizetes",
-        entry_id: ext.entry_id,
-        sid: ext.sid,
-        sorszam: ext.number,
-        fizetve: true,
-        datum: paidOn,
-      });
-    } catch (err) {
-      this._toast(`A bizonylat elmentve, de a Rezsikövetőben nem sikerült fizetettnek jelölni: ${(err && err.message) || err}`);
-    }
+  // A Rezsikövetőnek a háttér küldi el a fizetés napját (és később a javítását is), nem a panel.
+  async _bookExt(ext, txId) {
+    await this._api("ext_book", { key: ext.key, tx_id: txId, link_key: ext.link_key, mark: !!ext.markPaid });
   }
 
   // Egy alkalom állapota: mikor esedékes, mennyit késik, el lett-e halasztva.
@@ -4327,6 +4342,25 @@ class HuPenzugyekPanel extends HTMLElement {
         });
         break;
       }
+      case "rz-drop":
+        this._afterSave = null;
+        this._dlg = {
+          type: "simple",
+          title: "Törlöd a bizonylatot?",
+          text: "A bizonylat törlődik. Ha mégis kell, a Törzsadatok fül Változásnaplójából visszahozható.",
+          saveLabel: "Törlés",
+          danger: true,
+          v: {},
+          onSave: () => this._api("tx_delete", { id }),
+        };
+        this._render();
+        break;
+      case "rz-keep":
+        this._run(async () => {
+          await this._api("ext_keep", { key: el.dataset.key });
+          await this._load();
+        });
+        break;
       case "rz-unskip":
         this._run(async () => {
           await this._api("ext_skip_clear");

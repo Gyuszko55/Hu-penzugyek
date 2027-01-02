@@ -106,7 +106,9 @@ class Rezsi:
             best = max(targets, key=lambda t: self._ext_rank(s, t), default=None)
             if best and _strength([s["name"], s["partner_name"]], best):
                 covered.append({"id": s["id"], "name": best["label"]})
-        return {"changed": self._ext_cover(covered)["changed"] + int(fresh)}
+        changed = self._ext_cover(covered)["changed"] + int(fresh)
+        # Csak friss pillanatképpel: a régiben még nem látszik, amit azóta elküldtünk.
+        return {"changed": changed + (self._ext_reconcile() if snapshot is not None else 0)}
 
     def _ext_cover(self, items: list[dict[str, Any]]) -> dict[str, Any]:
         """Mely saját ütemezéseket kezeli a Rezsikövető.
@@ -206,7 +208,7 @@ class Rezsi:
                         "entry_id": home["entry_id"], "home": home["name"], "sid": acc["sid"], "account": acc["name"], "group": group,
                         "link_key": link, "name": (item or {}).get("name") or acc["name"],
                         "partner": (item or {}).get("provider") or acc["provider"] or acc["name"],
-                        "forced": bool(known.get("forced")), "maybe": None,
+                        "forced": bool(known.get("forced")), "maybe": None, "unbilled": False, "basis": "",
                         **{k: known.get(k) for k in ("account_id", "category_id", "cost_center_id")}, **extra,
                     }
 
@@ -220,10 +222,15 @@ class Rezsi:
                     if bill["state"] == "nyitott" and bill["due"] <= limit:
                         out.append(entry(item, state="open", due=bill["due"], key=key, number=bill["number"], amount=bill["amount"]))
                     elif bill["state"] == "kifizetve" and bill["paid_on"] >= since:
-                        out.append(entry(item, state="paid", due=bill["paid_on"], key=key, number=bill["number"], amount=bill["amount"]))
+                        paid = entry(item, state="paid", due=bill["paid_on"], key=key, number=bill["number"], amount=bill["amount"])
+                        if bill.get("expected"):  # előre kifizetve, a számla még nem érkezett meg
+                            paid |= {"unbilled": True, "number": "", "name": bill.get("name") or paid["name"]}
+                        out.append(paid)
                 for v in acc["expected"]:
-                    if v["amount"] > 0 and v["due"] <= limit:
-                        row_out = entry(by_name.get(v["name"]), state="expected", due=v["due"], key=None, number="", amount=v["amount"])
+                    key = f"{home['entry_id']}:{acc['sid']}:{v['id']}" if v.get("id") else None
+                    if v["amount"] > 0 and v["due"] <= limit and key not in done:
+                        row_out = entry(by_name.get(v["name"]), state="expected", due=v["due"], key=key, number="", amount=v["amount"],
+                                        unbilled=True, basis=v.get("basis") or "")
                         out.append({**row_out, "name": v["name"] or row_out["name"]})
         self._ext_maybe(out, defaults)
         out.sort(key=lambda i: (i["due"], _norm(i["name"])))
@@ -231,7 +238,7 @@ class Rezsi:
 
     def _ext_maybe(self, rows: list[dict[str, Any]], defaults: dict[str, dict[str, Any]]) -> None:
         """Meglévő bizonylat, amely valószínűleg ugyanez a fizetés – hogy ne kerüljön be kétszer. Dönteni a felhasználó dönt."""
-        bills = [r for r in rows if r["key"]]
+        bills = [r for r in rows if r["key"] and r["state"] != "expected"]
         if not bills:
             return
         first = date.fromisoformat(min(r["due"] for r in bills)) - timedelta(days=SAME_DAYS)
@@ -272,6 +279,8 @@ class Rezsi:
             "chosen": chosen,
             "missing": bool(chosen) and bool(homes) and chosen not in {h["entry_id"] for h in homes},
             "since": row["value"] if row else "",
+            "auto": (self._one("SELECT value FROM settings WHERE key='rezsi_auto'") or {"value": "1"})["value"] != "0",
+            "notices": self._ext_notices(),
             "skipped": self._one("SELECT COUNT(*) FROM ext_skipped")[0],
         }
 
@@ -305,21 +314,26 @@ class Rezsi:
             },
         }
 
-    def _ext_book(self, key: str, tx_id: int, link_key: str | None = None) -> dict[str, Any]:
+    def _ext_book(self, key: str, tx_id: int, link_key: str | None = None, mark: bool = True) -> dict[str, Any]:
         """Egy külső számla összekötése a belőle készült (vagy már meglévő) bizonylattal.
 
         A fiókhoz (link_key) megjegyezzük a bizonylat számláját, kategóriáját és költséghelyét,
-        hogy a következő alkalommal már előre ki legyen töltve.
+        hogy a következő alkalommal már előre ki legyen töltve. mark: a Rezsikövető is kapja meg, hogy kifizetted, és mikor.
         """
         key = (key or "").strip()
         if not key:
             raise ValidationError("Hiányzik a külső számla azonosítója.")
-        row = self._one("SELECT account_id FROM transactions WHERE id=?", (int(tx_id),))
+        row = self._one("SELECT account_id, date FROM transactions WHERE id=?", (int(tx_id),))
         if not row:
             raise ValidationError("A bizonylat nem található.")
         self._conn.execute(
             "INSERT OR REPLACE INTO ext_booked (key, tx_id) VALUES (?,?)", (key, int(tx_id))
         )
+        bill = self._ext_bills().get(key)
+        unbilled = bool(bill and bill.get("expected"))
+        day = bill["day"] if bill else None
+        # Küldés nélkül a két oldal mostani állapota a kiindulás; küldésnél a bizonylat napja még „új”.
+        self._ext_agree(key, tx_on=row["date"] if not mark or day == row["date"] else None, ext_on=day, withdrawn=0, prepaid=int(unbilled))
         if link_key:
             line = self._one(
                 "SELECT category_id, cost_center_id FROM lines WHERE transaction_id=? ORDER BY id LIMIT 1",

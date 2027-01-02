@@ -185,3 +185,189 @@ def test_later_bills_are_listed_and_reach_the_cashflow(base):
     before, after = (next(a for a in base.call("cashflow", {"days": 90, "extra": e})["accounts"] if a["id"] == base.bank)["end"] for e in ([], extra))
     assert before - after == 8000
     assert base.call("summary")["ext_due"] and all(i["state"] != "expected" for i in base.call("summary")["ext_due"])
+
+
+# ---------------------------------------------------------------- kétirányú kapcsolat
+
+
+def paid(number, amount, day, **extra):
+    return {**bill(number, "kifizetve", amount, "2027-01-18", day), **extra}
+
+
+def coming(ident, amount, due="2027-01-20", name="", basis="atalany"):
+    return {"id": ident, "name": name, "amount": amount, "due": due, "basis": basis}
+
+
+def water(*bills, expected=()):
+    return account("v", "Víz", "viz", provider="Vízmű", bills=bills, expected=expected)
+
+
+def book(database, key, amount, day, mark=True, link="h1:v"):
+    tx = database.call("tx_save", {"tx": {"kind": "expense", "date": day, "account_id": database.bank, "amount": amount, "partner_name": "Vízmű",
+                                          "lines": [{"amount": amount, "category_id": database.cats["Rezsi"]}]}})["id"]
+    database.call("ext_book", {"key": key, "tx_id": tx, "link_key": link, "mark": mark})
+    return tx
+
+
+def pending(database):
+    return [(p["number"], p["day"], p["expected"]) for p in database.call("ext_pending")]
+
+
+def send(database):
+    for p in database.call("ext_pending"):
+        database.call("ext_sent", {"key": p["key"], "day": p["day"]})
+
+
+def set_date(database, tx, day):
+    database.call("tx_save", {"tx": {**database.call("tx_get", {"id": tx}), "date": day}})
+
+
+def test_booking_date_change_and_delete_are_sent_once(base):
+    sync(base, water(bill("A", "nyitott", 8000, "2027-01-18")))
+    tx = book(base, "h1:v:A", 8000, "2027-01-15")
+    assert pending(base) == [("A", "2027-01-15", False)]
+    sync(base, water(bill("A", "nyitott", 8000, "2027-01-18")))
+    assert pending(base) == [("A", "2027-01-15", False)]                       # el nem küldött: megmarad
+    send(base)
+    sync(base, water(paid("A", 8000, "2027-01-15")))
+    assert pending(base) == [] and base.call("ext_items")["items"] == []
+    set_date(base, tx, "2027-01-14")
+    assert pending(base) == [("A", "2027-01-14", False)]
+    sync(base, water(paid("A", 8000, "2027-01-15")))                           # a még el nem küldött javítást nem írja felül
+    assert base.call("tx_get", {"id": tx})["date"] == "2027-01-14"
+    send(base)
+    base.call("tx_delete", {"id": tx})
+    assert pending(base) == [("A", None, False)]
+    send(base)
+    assert pending(base) == []
+    # beszedésnél ott kifizetett marad: nem készül el újra magától
+    sync(base, water(paid("A", 8000, "2027-01-15")))
+    assert len(base.call("tx_list")) == 0 and [i["state"] for i in base.call("ext_items")["items"]] == ["paid"]
+
+
+def test_unmarked_booking_is_not_sent(base):
+    sync(base, water(bill("A", "nyitott", 8000, "2027-01-18")))
+    tx = book(base, "h1:v:A", 8000, "2027-01-15", mark=False)
+    sync(base, water(bill("A", "nyitott", 8000, "2027-01-18")))
+    assert pending(base) == [] and base.call("ext_items")["notices"] == []
+    base.call("tx_delete", {"id": tx})
+    assert pending(base) == []
+
+
+def test_date_and_withdrawal_from_the_other_side(base):
+    sync(base, water(bill("A", "nyitott", 8000, "2027-01-18")))
+    tx = book(base, "h1:v:A", 8000, "2027-01-15")
+    send(base)
+    sync(base, water(paid("A", 8000, "2027-01-13")))
+    assert base.call("tx_get", {"id": tx})["date"] == "2027-01-13" and pending(base) == []
+    assert base.call("audit_list")["items"][0]["source"] == "Rezsikövető"
+    assert [k for k, _ in base.pop_events()][-1] == "transaction_updated"
+    # visszavonás: a bizonylat megmarad, a döntés a felhasználóé
+    sync(base, water(bill("A", "nyitott", 8000, "2027-01-18")))
+    [notice] = base.call("ext_items")["notices"]
+    assert (notice["kind"], notice["tx_id"]) == ("withdrawn", tx) and pending(base) == []
+    base.call("ext_keep", {"key": notice["key"]})
+    assert pending(base) == [("A", "2027-01-13", False)] and base.call("ext_items")["notices"] == []
+    send(base)
+    sync(base, water(paid("A", 8000, "2027-01-13")))
+    sync(base, water(bill("A", "nyitott", 8000, "2027-01-18")))
+    base.call("tx_delete", {"id": tx})
+    sync(base, water(bill("A", "nyitott", 8000, "2027-01-18")))
+    assert pending(base) == [] and [i["state"] for i in base.call("ext_items")["items"]] == ["open"]
+
+
+def test_paid_bill_is_booked_automatically_once_the_account_is_known(base):
+    sync(base, water(paid("A", 8000, "2027-01-10")))
+    base._conn.execute("UPDATE settings SET value='2027-01-10' WHERE key='rezsi_link'")
+    assert len(base.call("tx_list")) == 0                                  # bevezetéskor már várt: kézzel
+    book(base, "h1:v:A", 8000, "2027-01-10")
+    sync(base, water(paid("A", 8000, "2027-01-10"), paid("B", 9000, "2027-01-14")))
+    sync(base, water(paid("A", 8000, "2027-01-10"), paid("B", 9000, "2027-01-14")))
+    rows = base.call("tx_list")
+    assert sorted((t["date"], t["amount"], t["partner_name"]) for t in rows) == [("2027-01-10", 8000, "Vízmű"), ("2027-01-14", 9000, "Vízmű")]
+    assert pending(base) == [] and base.call("ext_items")["items"] == []
+    # kikapcsolva, ismeretlen fióknál, vagy ha már van hasonló bizonylat: vár a felhasználóra
+    base.call("setting_save", {"key": "rezsi_auto", "value": "0"})
+    sync(base, water(paid("C", 7000, "2027-01-15")))
+    assert len(base.call("tx_list")) == 2
+    base.call("setting_save", {"key": "rezsi_auto", "value": ""})
+    base.call("tx_save", {"tx": {"kind": "expense", "date": "2027-01-15", "account_id": base.bank, "amount": 7000, "partner_name": "Vízmű", "lines": [{"amount": 7000}]}})
+    sync(base, water(paid("C", 7000, "2027-01-15")), account("g", "Gáz", "gaz", bills=[paid("G", 5000, "2027-01-15")]))
+    assert len(base.call("tx_list")) == 3
+    assert {i["number"]: bool(i["maybe"]) for i in base.call("ext_items")["items"]} == {"C": True, "G": False}
+
+
+def test_expected_bill_paid_in_advance_then_arrives(base):
+    sync(base, water(expected=[coming("V-2027-01", 8000)]))
+    [item] = base.call("ext_items")["items"]
+    assert (item["state"], item["basis"], item["key"], item["maybe"]) == ("expected", "atalany", "h1:v:V-2027-01", None)
+    tx = book(base, item["key"], 8000, "2027-01-12")
+    assert pending(base) == [("V-2027-01", "2027-01-12", True)] and base.call("ext_items")["items"] == []
+    send(base)
+    sync(base, water(paid("V-2027-01", 8000, "2027-01-12", expected=True)))
+    assert pending(base) == [] and base.call("ext_items")["items"] == []
+    # megjön a számla más összeggel: a könyvelés hozzá kerül, és a program szól
+    sync(base, water(paid("SZ-1", 8200, "2027-01-12", was="V-2027-01")))
+    info = base.call("ext_items")
+    assert info["items"] == [] and base.call("ext_state")["booked"] == {"h1:v:SZ-1": tx} and pending(base) == []
+    [notice] = info["notices"]
+    assert (notice["kind"], notice["amount"], notice["bill_amount"], notice["number"]) == ("amount", 8000, 8200, "SZ-1")
+    base.call("ext_keep", {"key": notice["key"]})
+    assert base.call("ext_items")["notices"] == []
+
+
+def test_advance_payment_marked_there_is_booked_and_withdrawal_asks(base):
+    sync(base, water())
+    base._conn.execute("UPDATE settings SET value='2027-01-10' WHERE key='rezsi_link'")
+    base.call("ext_sync", {"snapshot": snapshot(water(bill("A", "nyitott", 1000, "2027-01-18")))})
+    book(base, "h1:v:A", 1000, "2027-01-10")                                   # a fiók besorolása ismert lesz
+    send(base)
+    sync(base, water(paid("A", 1000, "2027-01-10"), paid("V-2027-01", 8000, "2027-01-12", expected=True)))
+    assert len(base.call("tx_list")) == 2 and pending(base) == []
+    sync(base, water(paid("A", 1000, "2027-01-10"), expected=[coming("V-2027-01", 8100)]))
+    assert [n["kind"] for n in base.call("ext_items")["notices"]] == ["withdrawn"]
+    sync(base, water(paid("A", 1000, "2027-01-10"), expected=[coming("V-2027-02", 8100)]))   # a becslés azonosítója is más lett
+    assert [n["kind"] for n in base.call("ext_items")["notices"]] == ["withdrawn"]
+
+
+def test_rejected_advance_payment_frees_the_transaction(base):
+    sync(base, water(expected=[coming("V-2027-01", 8000)]))
+    book(base, "h1:v:V-2027-01", 8000, "2027-01-15")
+    sync(base, water(bill("SZ-1", "nyitott", 8000, "2027-01-18")))             # közben megjött, a jelölés már nem ért oda
+    [p] = base.call("ext_pending")
+    base.call("ext_sent", {"key": p["key"], "day": p["day"], "ok": False})
+    sync(base, water(bill("SZ-1", "nyitott", 8000, "2027-01-18")))
+    [item] = base.call("ext_items")["items"]
+    assert item["number"] == "SZ-1" and item["maybe"]
+
+
+def test_bills_paid_before_the_introduction_stay_manual(base):
+    """Induláskor hiányos a Rezsikövető listája: a később előkerülő régi számla sem könyvelődik magától."""
+    sync(base, water())
+    base._conn.execute("UPDATE settings SET value='2027-01-10' WHERE key='rezsi_link'")
+    sync(base, water(paid("A", 1000, "2027-01-12")))
+    book(base, "h1:v:A", 1000, "2027-01-12")
+    sync(base, water(paid("A", 1000, "2027-01-12"), paid("R", 5000, "2027-01-09"), paid("U", 6000, "2027-01-10")))
+    assert [i["number"] for i in base.call("ext_items")["items"]] == ["R"] and len(base.call("tx_list")) == 2
+
+
+def test_old_bookings_are_left_alone(base):
+    """A kapcsolat bevezetése előtti könyvelés eltérő dátumát egyik oldal sem írja át."""
+    tx = base.call("tx_save", {"tx": {"kind": "expense", "date": "2027-01-12", "account_id": base.bank, "amount": 8000, "lines": [{"amount": 8000}]}})["id"]
+    base._conn.execute("INSERT INTO ext_booked (key, tx_id) VALUES ('h1:v:A', ?)", (tx,))
+    for _ in range(2):
+        sync(base, water(paid("A", 8000, "2027-01-10")))
+    assert pending(base) == [] and base.call("tx_get", {"id": tx})["date"] == "2027-01-12"
+    sync(base, water(paid("A", 8000, "2027-01-11")))                           # ami ezután változik, az már átjön
+    assert base.call("tx_get", {"id": tx})["date"] == "2027-01-11"
+
+
+def test_partial_data_at_startup_is_not_a_withdrawal(base):
+    sync(base, water(expected=[coming("V-2027-01", 8000)]))
+    book(base, "h1:v:V-2027-01", 8000, "2027-01-12")
+    send(base)
+    for accounts in ([water()], [], [account("g", "Gáz", "gaz", expected=[coming("V-2027-01", 100)])]):
+        sync(base, *accounts)
+        assert base.call("ext_items")["notices"] == [] and pending(base) == []
+    sync(base, water(paid("V-2027-01", 8000, "2027-01-12", expected=True)))
+    assert base.call("ext_items")["notices"] == [] and len(base.call("tx_list")) == 1

@@ -28,6 +28,7 @@ class Core:
         self._clock = Clock(now)
         self.startup_backup: dict[str, Any] | None = None
         self._events: list[tuple[str, dict[str, Any]]] = []
+        self._ext_events: list[tuple[str, dict[str, Any]]] = []  # a Rezsikövető miatt készült vagy módosult bizonylatoké
         # Fájlműveletek, amelyeknek az adatbázis-tranzakció sorsát kell követniük (lásd a dokumentumoknál).
         self._on_commit: list[Any] = []
         self._on_rollback: list[Any] = []
@@ -101,16 +102,16 @@ class Core:
         with self._lock:
             if self._conn is None:
                 raise ValidationError("Az adatbázis nincs megnyitva.")
-            self._on_commit, self._on_rollback = [], []
+            self._on_commit, self._on_rollback, self._ext_events = [], [], []
             try:
                 writing = method in WRITE_METHODS
                 before = self._audit_before(method, params) if writing else None
                 budgets = self._budget_states() if method in SPENDING else None
                 result = getattr(self, f"_{method}")(**params)
-                events: list[tuple[str, dict[str, Any]]] = []
+                events = self._ext_events
                 if writing:
                     # A naplóbejegyzés a művelet része: ha nem írható meg, a művelet sem történik meg.
-                    events = self._audit_after(method, params, result, before, source)
+                    events = events + self._audit_after(method, params, result, before, source)
                     if budgets is not None:
                         try:
                             events += self._budget_events(budgets)

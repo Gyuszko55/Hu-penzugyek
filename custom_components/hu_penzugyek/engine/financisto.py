@@ -110,7 +110,7 @@ class Financisto:
             backup_name = _backup.create_backup(self._conn, self._path, "import", self._clock.now())["name"]
         # Az azonos nevű és pénznemű számla megtartja az azonosítóját: a szenzora és annak előzménye így megmarad.
         old_ids = {(a["name"].casefold(), a["currency"]): a["id"] for a in self._q("SELECT id, name, currency FROM accounts")}
-        for table in ("ext_booked", "ext_links", "schedule_occ", "budget_cost_centers", "budget_categories", "budgets", "lines", "transactions", "schedules",
+        for table in ("ext_booked", "ext_agreed", "ext_manual", "ext_links", "schedule_occ", "budget_cost_centers", "budget_categories", "budgets", "lines", "transactions", "schedules",
                       "accounts", "partners", "cost_centers", "locations", "rates"):
             self._conn.execute(f"DELETE FROM {table}")
         # Egyetlen utasítással törlünk: az SQLite az utasítás végén ellenőrzi a szülő–gyerek

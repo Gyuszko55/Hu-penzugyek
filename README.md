@@ -3,7 +3,7 @@
 Háztartási pénzügyi nyilvántartás a Home Assistantban: több számla, felosztható bizonylatok,
 megerősítéses ütemezés, kimutatások partner, költséghely és kategória szerint.
 
-Verzió: 1.8.1
+Verzió: 1.9.0
 
 ## Képernyőképek
 
@@ -80,7 +80,8 @@ benne vannak. Egy sor lehet:
 
 - **fizetendő számla**: megérkezett, még nincs kifizetve; a **Megerősítés** előre kitöltött bizonylatot nyit
   (partner, összeg), és kérésre a Rezsikövetőben is fizetettnek jelöli a számlát;
-- **várható**: a számla még nem érkezett meg, csak tájékoztatás.
+- **várható**: a számla még nem érkezett meg; zárójelben áll, miből számolta a Rezsikövető (mérés, átalány, ütemezés).
+  Ha előre kifizetted, a **Kifizettem** gombbal könyvelheted (Rezsikövető 2.18.0-tól).
 
 A **Kifizetve, könyvelésre vár** kártyán azok a számlák állnak, amelyeket a Rezsikövető már kifizetettnek tud (beszedés,
 bankkártya vagy ottani jelölés), de itt még nincs bizonylatuk. A **Könyvelés** kitöltött bizonylatot nyit; ha
@@ -96,6 +97,28 @@ Több háztartásnál a **Törzsadatok** fül „Rezsikövető” kártyáján v
 A mentett bizonylat számlája, kategóriája és költséghelye megjegyződik az adott fiókhoz (előfizetésnél a
 tételhez), így legközelebb már ki van töltve. A lekönyvelt számla eltűnik a listából; ha a bizonylatot
 törlöd, újra megjelenik.
+
+### A fizetés mindkét programban ugyanaz
+
+Rezsikövető 2.18.0-tól a fizetés ténye és napja oda-vissza átmegy, pár másodpercen belül:
+
+| Mi történik | Mi lesz a másik programban |
+|---|---|
+| Itt könyveled a számlát (vagy meglévő bizonylathoz kötöd) | a Rezsikövetőben kifizetett, a bizonylat napjával |
+| Itt átírod a bizonylat dátumát | ott is az új nap áll |
+| Itt törlöd a bizonylatot | ott újra fizetendő (a beszedéssel fizetett számla kifizetett marad) |
+| Ott jelölöd kifizetettnek | ha a fióknál már könyveltél, a bizonylat magától elkészül; az első alkalommal könyvelésre vár |
+| Ott átírod a fizetés napját | a bizonylat dátuma követi |
+| Ott visszavonod a fizetést | a **Döntésre vár** kártya megkérdezi, törlöd-e a bizonylatot |
+
+- Az összeg és a határidő mindig a Rezsikövetőé. Ha a dátumot mindkét helyen átírták, a bizonylaté számít.
+- Ha a könyveléskor kiveszed a „Jelölje fizetettnek a Rezsikövetőben is” pipát, a Rezsikövető nem kap jelzést.
+- Ha már van hasonló bizonylatod, a program nem készít másodikat, hanem megkérdezi, az-e.
+- Az előre kifizetett számla megérkezésekor a fizetés átkerül rá. Ha más az összege, a **Döntésre vár** kártya szól.
+- A magától készülő bizonylat a **Törzsadatok** fül „Rezsikövető” kártyáján kikapcsolható. A naplóban ezek forrása
+  „Rezsikövető”.
+- A kapcsolat bevezetése előtt könyvelt tételek dátumát a program nem írja át, és az addig kifizetett számlákról nem
+  készít magától bizonylatot.
 
 ## Számlák és bizonylatlista
 
@@ -377,7 +400,7 @@ data:
 A napi értesítés az esedékes tételeket két csoportban mutatja (lejárt, ma esedékes), csoportonként
 darabszámmal és végösszeggel; utánuk a Rezsikövető lejárt, ma esedékes és könyvelésre váró számláit.
 
-## Ismert korlátok (1.8.1)
+## Ismert korlátok (1.9.0)
 
 - **Mi van gépi teszttel ellenőrizve, és mi nincs.** A számolás, a mentés, a visszaállítás, az
   importálás és a régi adatbázisok frissítése automatikus teszteken fut. A Home Assistanttal való
