@@ -1,5 +1,9 @@
 # Változások
 
+## Kiadatlan
+
+- **Licenc:** mostantól GNU AGPL-3.0 (`LICENSE`), a korábbi CC BY-NC-SA 4.0 helyett. A program nem változott.
+
 ## 1.8.0
 
 - **Gépelős listamezők:** a bizonylat, az ütemezés és a tételsor űrlapján a számla, a partner, a kategória, a hely és a

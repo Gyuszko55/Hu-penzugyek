@@ -397,8 +397,7 @@ darabszámmal és végösszeggel; utánuk a Rezsikövető lejárt, ma esedékes 
 
 ## Licenc
 
-© Gyuszko55. A projekt a [Creative Commons Nevezd meg! – Ne add el! – Így add tovább! 4.0 Nemzetközi
-(CC BY-NC-SA 4.0)](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.hu) licenc alatt érhető el:
-szabadon használható, másolható és módosítható nem kereskedelmi célra, a szerző megnevezésével, és a
-módosított változat is csak ugyanilyen feltételekkel adható tovább. A teljes szöveg a
+© Gyuszko55. A projekt a [GNU AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html) licenc alatt érhető el:
+szabadon használható, másolható és módosítható, de aki továbbadja vagy módosítva hálózaton szolgáltatja,
+annak a forráskódot is elérhetővé kell tennie ugyanezzel a licenccel. A teljes szöveg a
 [LICENSE](LICENSE) fájlban van.
